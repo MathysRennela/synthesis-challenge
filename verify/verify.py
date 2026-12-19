@@ -20,8 +20,9 @@ one gate per line). The verifier:
      a two-qubit gate sets both counters to their maximum, gates are taken in
      submitted order; T-depth is the largest final counter),
      ancillas, Clifford/CNOT counts, total depth) on the raw circuit, plus the
-     unranked Toffoli-equivalents (T-count / 4) and block-level logical space-time
-     volume (total qubits x Toffoli-equivalents).
+     unranked Toffoli-equivalents (T-count / 4, the measurement-assisted
+     Toffoli cost; a unitary Toffoli costs 7 T) and block-level logical
+     space-time volume (total qubits x T-count / 4, not qubits x depth).
   4. Evolves the 2^{n_target} clean-ancilla input columns |x>|0^{n_anc}> in
      IEEE-754 complex128. Monomial gates (everything but H) are tracked exactly
      as a permutation with phases in powers of e^{i pi/4}; only 1-qubit runs
@@ -29,13 +30,13 @@ one gate per line). The verifier:
   5. Evaluates the exact phase-invariant isometry spectral norm eps_op (which
      automatically penalizes ancilla uncomputation leakage), cross-checks
      empirical unitarity drift ||V^dag V - I||_2, and awards
-     `numerically_certified` iff eps_op + m <= epsilon.
+     `numerically_checked` iff eps_op + m <= epsilon.
 
 The margin m = max(floor, drift_factor * drift + per_gate * gates), pinned in
 suite.json, is an empirical allowance for complex128 rounding, not a proven
 bound on it. The reference unitary expm(-iHt) is cross-checked against an
 eigendecomposition when the suite is built (agreement < 1e-12, recorded in
-MANIFEST.json) but is not inside m. The certificate is therefore numerical,
+MANIFEST.json) but is not inside m. The check is therefore numerical,
 not a machine-checked proof.
 """
 
@@ -412,7 +413,9 @@ def count_resources(n_qubits: int, n_ancillas: int, gates):
         "total_gates": len(gates),
         "circuit_depth": max(depth_q, default=0),
         # Reported in resource-estimation units, never ranked. Four T gates
-        # count as one Toffoli. Both values are multiples of 0.25 well below 2**53,
+        # count as one Toffoli: the measurement-assisted cost, although this
+        # gate set is unitary only (a unitary Toffoli costs 7 T). The
+        # "space-time volume" is total qubits x T-count / 4, not qubits x depth. Both values are multiples of 0.25 well below 2**53,
         # so the float is exact.
         "toffoli_equivalents": t_count / 4,
         "logical_spacetime_volume": n_qubits * t_count / 4,
@@ -601,8 +604,8 @@ def phase_invariant_isometry_error(V_mat: np.ndarray, idx: np.ndarray, U_tgt: np
         lam_max = float(np.linalg.eigvalsh(A)[-1])
         return math.sqrt(max(0.0, lam_max))
 
-    # Any phase gives a certified upper bound on the phase-invariant error, and the
-    # bound below is certified from beneath, so the search only decides how tight
+    # Any phase gives an upper bound on the phase-invariant error, and the
+    # bound below holds from beneath, so the search only decides how tight
     # the verdict's margin is, never whether it is sound.
     #
     # Lower bound, valid for every phase phi: W^dag (V - e^{i phi} W) = M - e^{i phi} I,
@@ -657,8 +660,15 @@ def phase_invariant_isometry_error(V_mat: np.ndarray, idx: np.ndarray, U_tgt: np
     elif settled_fail:
         phase_search = "lower-bound"
     opt_phi = best_phi
+    # The search above uses the Gram form, whose entries are about 2 and cancel
+    # down to about eps^2, so it loses digits near the threshold. The reported
+    # error is the spectral norm of V - e^{i phi} W itself, at the chosen phase.
+    W = np.zeros_like(V_mat)
+    W[idx, :] = U_tgt
+    direct = float(np.linalg.norm(V_mat - complex(math.cos(opt_phi), math.sin(opt_phi)) * W, ord=2))
     return {
-        "achieved_error": best_err,
+        "achieved_error": direct,
+        "gram_error": best_err,
         "optimal_global_phase": opt_phi,
         "unitarity_drift": unitarity_drift,
         "ancilla_leakage": ancilla_leakage,
@@ -842,9 +852,9 @@ def verify_circuit(circuit: dict, *, submission_id=None, task=None, U_tgt=None, 
 
     m = suite["numerical_margin"]
     margin = max(m["floor"], m["drift_factor"] * err_info["unitarity_drift"] + m["per_gate"] * resources["total_gates"])
-    certified_upper = err_info["achieved_error"] + margin
+    numerical_upper = err_info["achieved_error"] + margin
     unitary_ok = err_info["unitarity_drift"] <= suite["numerical_unitarity_tol"]
-    tol_ok = certified_upper <= task["epsilon"]
+    tol_ok = numerical_upper <= task["epsilon"]
     passed = unitary_ok and tol_ok
 
     evidence = ["structurally_valid"]
@@ -852,9 +862,9 @@ def verify_circuit(circuit: dict, *, submission_id=None, task=None, U_tgt=None, 
     if not unitary_ok:
         reason = f"unitarity drift {err_info['unitarity_drift']:.3e} exceeds {suite['numerical_unitarity_tol']:.1e}"
     elif not tol_ok:
-        reason = f"error {err_info['achieved_error']:.6e} + margin {margin:.2e} = {certified_upper:.6e} > epsilon {task['epsilon']:.6e}"
+        reason = f"error {err_info['achieved_error']:.6e} + margin {margin:.2e} = {numerical_upper:.6e} > epsilon {task['epsilon']:.6e}"
     else:
-        evidence += ["correctness_checked", "numerically_certified"]
+        evidence += ["correctness_checked", "numerically_checked"]
 
     return {
         "schema_version": "0.1.0",
@@ -871,7 +881,7 @@ def verify_circuit(circuit: dict, *, submission_id=None, task=None, U_tgt=None, 
         "verification": {
             "tier": "static",
             "method": "exact Clifford+T dense clean-ancilla isometry spectral norm",
-            "certified_statement": (
+            "statement": (
                 "circuit over the pinned Clifford+T gate set implements the pinned target unitary "
                 "within epsilon in the phase-invariant clean-ancilla isometry norm, computed in "
                 "complex128 with an empirical numerical margin (not a proven rounding bound)"
@@ -892,12 +902,12 @@ def verify_circuit(circuit: dict, *, submission_id=None, task=None, U_tgt=None, 
             "epsilon_target": task["epsilon"],
             "achieved_error": err_info["achieved_error"],
             "numerical_margin": margin,
-            "certified_upper_bound": certified_upper,
+            "numerical_upper_bound": numerical_upper,
             "unitarity_drift": err_info["unitarity_drift"],
             "ancilla_leakage": err_info["ancilla_leakage"],
             "optimal_global_phase": err_info["optimal_global_phase"],
             "phase_search": err_info["phase_search"],
-            "certified_lower_bound": err_info["lower_bound"],
+            "numerical_lower_bound": err_info["lower_bound"],
         },
         "fused_ops": sim_cost["fused_ops"],
         "dense_ops": sim_cost["dense_ops"],
