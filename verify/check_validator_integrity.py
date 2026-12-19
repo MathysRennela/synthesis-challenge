@@ -38,26 +38,35 @@ _ROOT = os.path.dirname(_HERE)
 TRUSTED = (
     # Who must review a change to the trusted paths.
     ".github/CODEOWNERS",
-    # Environment definition.
+    # Environment definition, and the test configuration CI loads.
     "pyproject.toml",
     "uv.lock",
+    ".python-version",
+    "conftest.py",
     # Suite data. suite.json pins MANIFEST.json, which pins each task file,
     # and each task file pins its committed Hamiltonian.
     "suite/suite.json",
     "suite/tasks/MANIFEST.json",
 )
 
-# Every workflow (CI orchestration: triggers, permissions, which checkout runs
-# what) and every file under verify/ (the verifier, the frontier and every
-# repository check).
-TRUSTED_GLOBS = (".github/workflows/*.yml", "verify/*.py", "verify/*.sh")
+# Everything under .github/ (workflows in either extension, local actions,
+# CODEOWNERS, templates) and everything under verify/ (the verifier, the
+# frontier, every repository check and any data they read), recursively.
+TRUSTED_GLOBS = (".github/**", "verify/**")
+# Never pinned: the manifest itself, and caches.
+UNTRACKED = ("verify/validator_manifest.json",)
+UNTRACKED_PARTS = ("__pycache__",)
 
 
 def trusted_files(root=_ROOT):
     files = list(TRUSTED)
     for pattern in TRUSTED_GLOBS:
-        for path in sorted(glob.glob(os.path.join(root, pattern))):
+        for path in sorted(glob.glob(os.path.join(root, pattern), recursive=True, include_hidden=True)):
+            if not os.path.isfile(path):
+                continue
             relative = os.path.relpath(path, root).replace(os.sep, "/")
+            if relative in UNTRACKED or any(part in UNTRACKED_PARTS for part in relative.split("/")):
+                continue
             if relative not in files:
                 files.append(relative)
     return tuple(files)
@@ -127,13 +136,16 @@ def check(root=_ROOT):
     # pins at its present hash, or a file it neither carries nor pins. Every
     # other mismatch still fails, and the manifest diff is what review reads.
     foreign = os.path.abspath(root) != os.path.abspath(_ROOT)
+    if foreign:
+        # The trusted checkout's own trusted files are expected too, so a change
+        # cannot delete one and unpin it in the same diff.
+        expected = tuple(dict.fromkeys(expected + trusted_files(_ROOT)))
     drift, notes = [], []
     for fn in expected:
         if fn not in cur:
-            if foreign and fn not in pinned:
-                notes.append(f"{fn}: removed from the trusted list by this change")
-            else:
-                drift.append(f"{fn}: missing from tree")
+            # Removing a trusted file is never silent: it fails here, and a
+            # maintainer who wants it merges past this check deliberately.
+            drift.append(f"{fn}: missing from tree (removing a trusted file needs a maintainer's override)")
         elif fn not in pinned:
             drift.append(f"{fn}: not pinned (new trusted file)")
         elif pinned[fn] != cur[fn]:

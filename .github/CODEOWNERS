@@ -1,11 +1,7 @@
-# Every trusted path needs a review from one of these owners. A change to any
-# of them must also re-pin verify/validator_manifest.json, so the manifest diff
-# shows exactly which trusted files changed.
-/verify/       @mathysrennela @vprusso @farlab
-/suite/        @mathysrennela @vprusso @farlab
-/schemas/      @mathysrennela @vprusso @farlab
-/site/         @mathysrennela @vprusso @farlab
-/.github/      @mathysrennela @vprusso @farlab
-/.githooks/    @mathysrennela @vprusso @farlab
-/pyproject.toml @mathysrennela @vprusso @farlab
-/uv.lock       @mathysrennela @vprusso @farlab
+# Every path needs a review from one of these owners, except submissions/,
+# which any contributor may add to (the checks judge submission pull
+# requests). A change to a trusted path must also re-pin
+# verify/validator_manifest.json, so the manifest diff shows exactly which
+# trusted files changed. Later lines take precedence.
+*              @mathysrennela @vprusso @farlab
+/submissions/

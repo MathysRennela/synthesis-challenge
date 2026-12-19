@@ -67,7 +67,7 @@ def test_every_planned_check_exists_and_is_trusted():
         assert (ROOT / "verify" / script).is_file() and f"verify/{script}" in trusted
 
 
-def test_runner_skips_missing_checks_and_reports_every_failure(tmp_path, monkeypatch, capsys):
+def test_runner_fails_a_missing_check_and_reports_every_failure(tmp_path, monkeypatch, capsys):
     (tmp_path / "check_submission_scope.py").write_text("import sys; sys.exit(1)\n")
     (tmp_path / "check_size_budget.py").write_text("import sys; sys.exit(0)\n")
     (tmp_path / "check_prose.py").write_text("import sys; sys.exit(3)\n")
@@ -78,7 +78,7 @@ def test_runner_skips_missing_checks_and_reports_every_failure(tmp_path, monkeyp
     out = capsys.readouterr().out
     assert code == 1
     assert "submission scope" in out and "FAILED (exit 1)" in out and "FAILED (exit 3)" in out
-    assert "skipped (not on the base branch yet)" in out
+    assert "is missing from the trusted checkout" in out
     assert "size budget" in out and "  ok" in out
 
 
@@ -107,6 +107,7 @@ def _add(root, sub_id, src="baseline-h2-4q-term-ordered", mutate=None):
     shutil.copytree(ROOT / "submissions" / src, d)
     env = json.loads((d / "submission.json").read_text())
     env["submission_id"] = sub_id
+    env.pop("baseline", None)  # a copy under a new id is an ordinary submission
     if mutate:
         mutate(d, env)
     (d / "submission.json").write_text(json.dumps(env, indent=1) + "\n")
@@ -139,3 +140,53 @@ def test_verify_changed_with_nothing_added_passes(pr_tree, capsys):
 def test_verify_changed_fails_closed_on_a_bad_base(pr_tree, capsys):
     assert verify_changed.main(["--root", str(pr_tree), "--base", "no-such-ref"]) == 1
     assert "failing closed" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("rel", [".github/workflows/evil.yaml", ".github/actions/a/action.yml",
+                                 "verify/sub/mod.py", "verify/extra.json", ".github/workflows/.hidden.yml"])
+def test_any_new_file_under_github_or_verify_must_be_pinned(tmp_path, capsys, rel):
+    root = _copy_trusted(tmp_path)
+    (root / rel).parent.mkdir(parents=True, exist_ok=True)
+    (root / rel).write_text("x\n")
+    assert cvi.check(str(root)) == 1
+    assert f"{rel}: not pinned" in capsys.readouterr().out
+
+
+def test_removing_a_trusted_file_fails_even_when_unpinned(tmp_path, capsys):
+    root = _copy_trusted(tmp_path)
+    (root / "verify" / "check_prose.py").unlink()
+    assert cvi.check(str(root)) == 1
+    manifest = root / "verify" / "validator_manifest.json"
+    m = json.loads(manifest.read_text())
+    del m["files"]["verify/check_prose.py"]
+    manifest.write_text(json.dumps(m))
+    capsys.readouterr()
+    assert cvi.check(str(root)) == 1
+    assert "verify/check_prose.py: missing from tree" in capsys.readouterr().out
+
+
+def test_caches_and_the_manifest_itself_are_not_pinned(tmp_path):
+    root = _copy_trusted(tmp_path)
+    (root / "verify" / "__pycache__").mkdir()
+    (root / "verify" / "__pycache__" / "x.pyc").write_bytes(b"\0")
+    files = cvi.trusted_files(str(root))
+    assert "verify/validator_manifest.json" not in files and not any("__pycache__" in f for f in files)
+    assert cvi.check(str(root)) == 0
+
+
+def test_codeowners_has_a_catch_all_and_leaves_only_submissions_unowned():
+    lines = [l.split() for l in (ROOT / ".github" / "CODEOWNERS").read_text().splitlines()
+             if l.strip() and not l.startswith("#")]
+    assert lines[0] == ["*", "@mathysrennela", "@vprusso", "@farlab"]
+    assert lines[1:] == [["/submissions/"]]
+
+
+@pytest.mark.parametrize("rel", ["submissions/\u00e9.txt", "submissions/\u00e9/circuit.txt", 'submissions/a"b/circuit.txt'])
+def test_verify_changed_does_not_miss_quoted_paths(pr_tree, capsys, rel):
+    p = pr_tree / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("synthesis-circuit 1\n")
+    _git(pr_tree, "add", "-A")
+    _git(pr_tree, "commit", "-qm", "odd path")
+    assert verify_changed.main(["--root", str(pr_tree), "--base", "main"]) == 1
+    assert "nothing to verify" not in capsys.readouterr().out

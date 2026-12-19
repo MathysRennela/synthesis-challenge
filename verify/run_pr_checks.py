@@ -3,9 +3,10 @@
 CI checks out the pull request as submitted/ and the base branch as trusted/,
 then runs this file from trusted/. Every check is the base branch's copy, run
 against the submitted tree with --root, so a pull request cannot change a
-check before it judges it. A check that the base branch does not have yet is
-skipped and reported, which is how a pull request adding a check is judged
-without it. Every check runs, so one failure does not hide another.
+check before it judges it. The list of checks is fixed here: a planned check
+missing from the trusted checkout fails the run rather than being skipped, so
+removing a check from main cannot quietly turn it off. Every check runs, so
+one failure does not hide another.
 
     python3 verify/run_pr_checks.py --root ../submitted --base origin/main \\
         --author LOGIN --pr-number N --repo OWNER/NAME --body-file PATH
@@ -65,7 +66,7 @@ def main(argv=None):
     for name, script, extra in plan(args):
         path = HERE / script
         if not path.is_file():
-            results.append((name, "skipped (not on the base branch yet)"))
+            results.append((name, f"FAILED (verify/{script} is missing from the trusted checkout)"))
             continue
         print(f"::group::{name}", flush=True)
         code = subprocess.run([sys.executable, str(path), *extra]).returncode

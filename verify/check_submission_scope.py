@@ -67,7 +67,7 @@ def _diff_names(diff_filter, base, root):
     """
     try:
         out = subprocess.check_output(
-            ["git", "diff", "--name-only", "--no-renames", f"--diff-filter={diff_filter}", f"{base}...HEAD"],
+            ["git", "diff", "-z", "--name-only", "--no-renames", f"--diff-filter={diff_filter}", f"{base}...HEAD"],
             cwd=root,
             text=True,
             stderr=subprocess.PIPE,
@@ -75,7 +75,7 @@ def _diff_names(diff_filter, base, root):
     except Exception as e:
         print(f"could not diff vs {base}: {e}; failing closed")
         return None
-    return [f for f in out.splitlines() if f]
+    return [f for f in out.split("\0") if f]
 
 
 def changed_files(base, root):
@@ -97,7 +97,7 @@ def _tree_entries(ref, path, root):
     """Return {name: mode} for the entries directly under `path` at `ref`, or None on git error."""
     try:
         out = subprocess.check_output(
-            ["git", "ls-tree", ref, "--", path.rstrip("/") + "/"],
+            ["git", "ls-tree", "-z", ref, "--", path.rstrip("/") + "/"],
             cwd=root,
             text=True,
             stderr=subprocess.PIPE,
@@ -106,7 +106,7 @@ def _tree_entries(ref, path, root):
         print(f"could not list {path} at {ref}: {e}; failing closed")
         return None
     entries = {}
-    for line in out.splitlines():
+    for line in out.split("\0"):
         meta, _, name = line.partition("\t")
         if name:
             entries[os.path.basename(name)] = meta.split(" ")[0]

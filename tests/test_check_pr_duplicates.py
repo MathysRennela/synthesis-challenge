@@ -181,21 +181,21 @@ def test_main_compares_with_the_base_tip_not_the_merge_base(repo, monkeypatch, c
     assert rc == 1 and "submissions/bob-1/circuit.txt" in out, out
 
 
-def test_main_still_checks_the_base_when_github_is_unreachable(repo, monkeypatch, capsys):
+def test_main_fails_closed_when_github_is_unreachable(repo, monkeypatch, capsys):
     def boom(repo, exclude):
         raise subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 503")
 
     monkeypatch.setattr(D, "open_prs", boom)
     rc = D.main(["--root", repo, *_ARGS])
     out = capsys.readouterr().out
-    assert rc == 0 and "::warning::could not list" in out and "HTTP 503" in out, out
+    assert rc == 1 and "did not run" in out and "HTTP 503" in out, out
 
     _write(repo, "submissions/alice-1/circuit.txt", B)
     _git(repo, "commit", "-q", "-am", "copy the baseline")
     assert D.main(["--root", repo, *_ARGS]) == 1
 
 
-def test_main_skips_a_pr_whose_files_cannot_be_listed(repo, monkeypatch, capsys):
+def test_main_fails_closed_when_a_prs_files_cannot_be_listed(repo, monkeypatch, capsys):
     _fake_github(monkeypatch, {10: {"author": "a", "title": "t"}}, {})
 
     def fail(repo, n):
@@ -204,7 +204,7 @@ def test_main_skips_a_pr_whose_files_cannot_be_listed(repo, monkeypatch, capsys)
     monkeypatch.setattr(D, "pr_circuits", fail)
     rc = D.main(["--root", repo, *_ARGS])
     out = capsys.readouterr().out
-    assert rc == 0 and "could not list the files of #10" in out, out
+    assert rc == 1 and "could not list the files of #10" in out, out
 
 
 def test_main_has_nothing_to_compare_without_a_changed_circuit(repo, monkeypatch, capsys):

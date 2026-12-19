@@ -50,14 +50,14 @@ def changed_submissions(base, root):
     """submissions/<id>/{submission.json,circuit.txt} added, modified, or renamed since ``base``; None if git failed."""
     try:
         out = subprocess.check_output(
-            ["git", "diff", "--name-only", "--diff-filter=AMR", f"{base}...HEAD", "--", "submissions"],
+            ["git", "diff", "-z", "--name-only", "--diff-filter=AMR", f"{base}...HEAD", "--", "submissions"],
             cwd=root,
             text=True,
         )
     except Exception as e:
         print(f"could not diff vs {base}: {e}; failing closed")
         return None
-    return [f for f in out.splitlines() if _SUBMISSION_FILE.fullmatch(f)]
+    return [f for f in out.split("\0") if _SUBMISSION_FILE.fullmatch(f)]
 
 
 def check_text(text):

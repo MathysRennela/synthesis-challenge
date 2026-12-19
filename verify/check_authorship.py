@@ -71,8 +71,8 @@ def added_submissions(base, root=ROOT):
     --no-renames keeps a moved directory visible as a new one.
     """
     try:
-        out = _git(root, "diff", "--name-only", "--no-renames", f"{base}...HEAD", "--", SUBMISSIONS)
-        on_base = _git(root, "ls-tree", "-d", "--name-only", f"{base}:{SUBMISSIONS}")
+        out = _git(root, "diff", "-z", "--name-only", "--no-renames", f"{base}...HEAD", "--", SUBMISSIONS)
+        on_base = _git(root, "ls-tree", "-z", "-d", "--name-only", f"{base}:{SUBMISSIONS}")
     except subprocess.CalledProcessError as e:
         # A base without submissions/ at all is a valid (empty) base.
         if "ls-tree" in e.cmd and "Not a valid object name" in (e.stderr or ""):
@@ -83,9 +83,9 @@ def added_submissions(base, root=ROOT):
     except Exception as e:
         print(f"(could not diff vs {base}: {e})")
         return None
-    base_ids = set(on_base.split())
+    base_ids = {n for n in on_base.split("\0") if n}
     touched = set()
-    for line in out.splitlines():
+    for line in (p for p in out.split("\0") if p):
         parts = line.split("/")
         if len(parts) >= 3 and parts[0] == SUBMISSIONS:
             touched.add(parts[1])

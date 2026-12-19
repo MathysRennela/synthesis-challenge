@@ -91,10 +91,10 @@ def changed_circuits(root, base):
     no circuit to compare.
     """
     out = _run_text(
-        ["git", "diff", "--name-only", "--no-renames", "--diff-filter=AM", f"{base}...HEAD", "--", "submissions"],
+        ["git", "diff", "-z", "--name-only", "--no-renames", "--diff-filter=AM", f"{base}...HEAD", "--", "submissions"],
         cwd=root,
     )
-    return [f for f in out.splitlines() if is_circuit(f)]
+    return [f for f in out.split("\0") if is_circuit(f)]
 
 
 def _read_blobs(root, specs):
@@ -116,8 +116,8 @@ def _read_blobs(root, specs):
 
 def base_circuits(root, base):
     """Return {fingerprint: [path, ...]} for every submission circuit on `base`."""
-    out = _run_text(["git", "ls-tree", "-r", "--name-only", base, "--", "submissions/"], cwd=root)
-    paths = [f for f in out.splitlines() if is_circuit(f)]
+    out = _run_text(["git", "ls-tree", "-z", "-r", "--name-only", base, "--", "submissions/"], cwd=root)
+    paths = [f for f in out.split("\0") if is_circuit(f)]
     found = {}
     for path, data in zip(paths, _read_blobs(root, [f"{base}:{p}" for p in paths])):
         found.setdefault(fingerprint(data), []).append(path)
@@ -285,17 +285,18 @@ def main(argv=None):
     except (subprocess.CalledProcessError, OSError, ValueError) as e:
         detail = getattr(e, "stderr", None) or str(e)
         print(
-            f"::warning::could not list the open pull requests of {args.repo} "
-            f"({str(detail).strip()}); duplicate check against open PRs skipped"
+            f"::error::could not list the open pull requests of {args.repo} "
+            f"({str(detail).strip()}); the comparison against open PRs did not run. Failing closed: "
+            "rerun this check once GitHub answers"
         )
-        prs = None
+        return 1
     files = {}
     for number in sorted(prs or {}):
         try:
             paths = pr_circuits(args.repo, number)
         except subprocess.CalledProcessError as e:
-            print(f"note: could not list the files of #{number} ({e.stderr.strip()}); skipped")
-            continue
+            print(f"::error::could not list the files of #{number} ({e.stderr.strip()}); failing closed")
+            return 1
         if paths:
             files[number] = paths
     others = []

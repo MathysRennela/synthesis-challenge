@@ -21,10 +21,15 @@ import verify
 
 
 def added_submission_ids(root, base):
-    out = subprocess.run(["git", "-C", str(root), "diff", "--name-only", "--no-renames", "--diff-filter=A",
+    """Ids of the submission directories the change adds. Raises ValueError for a stray file in submissions/."""
+    out = subprocess.run(["git", "-C", str(root), "diff", "-z", "--name-only", "--no-renames", "--diff-filter=A",
                           f"{base}...HEAD", "--", "submissions/"],
                          capture_output=True, text=True, check=True).stdout
-    return sorted({p.split("/")[1] for p in out.splitlines() if p.count("/") >= 2})
+    paths = [p for p in out.split("\0") if p]
+    stray = [p for p in paths if p.count("/") < 2]
+    if stray:
+        raise ValueError(f"a file directly in submissions/ belongs to no submission: {stray[0]!r}")
+    return sorted({p.split("/")[1] for p in paths})
 
 
 def main(argv=None):
@@ -36,7 +41,7 @@ def main(argv=None):
     root = pathlib.Path(args.root).resolve()
     try:
         ids = added_submission_ids(root, args.base)
-    except (subprocess.CalledProcessError, OSError) as e:
+    except (subprocess.CalledProcessError, OSError, ValueError) as e:
         print(f"FAIL: cannot list the submissions this change adds; failing closed ({e})")
         return 1
     if not ids:

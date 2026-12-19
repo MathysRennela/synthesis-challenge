@@ -77,8 +77,12 @@ jobs:
             python3 verify/run_pr_checks.py --root ../submitted --base "origin/$BASE" \
               --author "$PR_AUTHOR" --pr-number "$PR_NUMBER" --repo "$REPO" \
               --body-file "$RUNNER_TEMP/pr_body.md"
+          elif [ -f verify/validator_manifest.json ]; then
+            echo "::error::verify/run_pr_checks.py is missing from the trusted checkout"
+            exit 1
           else
-            echo "the base branch has no verify/run_pr_checks.py yet; skipping"
+            # Only the pull request that adds the checks meets a base without them.
+            echo "the base branch has no checks yet (no verify/validator_manifest.json); skipping"
           fi
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -92,6 +96,9 @@ jobs:
             uv sync --frozen
             uv run --frozen python verify/verify_changed.py --root ../submitted --base "origin/$BASE" \
               --out-dir "$RUNNER_TEMP/receipts"
+          elif [ -f verify/validator_manifest.json ]; then
+            echo "::error::verify/verify_changed.py is missing from the trusted checkout"
+            exit 1
           else
-            echo "the base branch has no verify/verify_changed.py yet; skipping"
+            echo "the base branch has no checks yet (no verify/validator_manifest.json); skipping"
           fi

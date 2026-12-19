@@ -65,7 +65,7 @@ A submission pull request adds exactly one new `submissions/<id>/` directory and
 - prose: the PR body cites only paths a reader can open;
 - validator integrity: every trusted file matches `verify/validator_manifest.json`.
 
-It then verifies each added submission with the base branch's verifier and suite. Changes to the trusted paths (`verify/`, `suite/`, `.github/`, `pyproject.toml`, `uv.lock`) need a code owner's review and a re-pin of the manifest (`python3 verify/check_validator_integrity.py --update`).
+It then verifies each added submission with the base branch's verifier and suite. Every path except `submissions/` needs a code owner's review. A change to a trusted path (`verify/`, `suite/`, `.github/`, `pyproject.toml`, `uv.lock`, `conftest.py`) also re-pins the manifest (`python3 verify/check_validator_integrity.py --update`) in the same pull request: the manifest check is a review signal that shows exactly which trusted files changed, and code-owner review of that diff is what accepts it. A planned check that goes missing from `main` fails every pull request rather than being skipped.
 
 ## Layout
 

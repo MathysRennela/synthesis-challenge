@@ -73,12 +73,12 @@ def changed_paths(base, root):
     """
     try:
         out = subprocess.check_output(
-            ["git", "diff", "--name-only", "--no-renames", "--diff-filter=AMT", base, "HEAD"], cwd=root, text=True
+            ["git", "diff", "-z", "--name-only", "--no-renames", "--diff-filter=AMT", base, "HEAD"], cwd=root, text=True
         )
     except Exception as e:  # noqa: BLE001 - an uncomputable diff is a refusal, not a pass
         print(f"could not diff against {base}: {e}")
         return None
-    return [p for p in out.splitlines() if p.strip()]
+    return [p for p in out.split("\0") if p]
 
 
 def non_regular_problems(paths, root):

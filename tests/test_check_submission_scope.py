@@ -6,6 +6,8 @@
 
 import subprocess
 
+import pytest
+
 import check_submission_scope as S
 
 ENV = '{"submission_id": "x"}\n'
@@ -258,3 +260,9 @@ def test_classify_mode_tier_1_exit_0(tmp_path, capsys):
     root, base = _repo(tmp_path, BASE, {**_entry("alice-h2-1"), "verify/verify.py": "x = 2\n"})
     assert S.main(["--root", root, "--base", base, "--classify"]) == 0
     assert "tier: 1" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("rel", ["submissions/\u00e9.txt", "submissions/\u00e9/circuit.txt", 'submissions/a"b/circuit.txt'])
+def test_paths_git_would_quote_are_seen_and_refused(tmp_path, capsys, rel):
+    assert _check(tmp_path, {rel: CIRCUIT}) == 1
+    assert "no submission changed" not in capsys.readouterr().out

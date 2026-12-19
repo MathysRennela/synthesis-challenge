@@ -347,24 +347,24 @@ def check_text(text, label, root, problems, note_id=None, near=None):
 def changed_prose(base, root):
     try:
         out = subprocess.check_output(
-            ["git", "diff", "--name-only", "--diff-filter=AMR", f"{base}...HEAD"], cwd=root, text=True
+            ["git", "diff", "-z", "--name-only", "--diff-filter=AMR", f"{base}...HEAD"], cwd=root, text=True
         )
     except Exception as e:
         print(f"could not diff vs {base}: {e}; failing closed")
         return None
     return [
-        f for f in out.splitlines() if f.endswith(".md") and (f.startswith("notes/") or f.startswith("fieldnotes/"))
+        f for f in out.split("\0") if f.endswith(".md") and (f.startswith("notes/") or f.startswith("fieldnotes/"))
     ]
 
 
 def all_prose(root):
     """Every committed notes/*.md and fieldnotes/*.md, or None if git failed."""
     try:
-        out = subprocess.check_output(["git", "ls-files", "--", "notes", "fieldnotes"], cwd=root, text=True)
+        out = subprocess.check_output(["git", "ls-files", "-z", "--", "notes", "fieldnotes"], cwd=root, text=True)
     except Exception as e:
         print(f"could not list committed prose: {e}; failing closed")
         return None
-    return [f for f in out.splitlines() if f.endswith(".md")]
+    return [f for f in out.split("\0") if f.endswith(".md")]
 
 
 def write_report(problems, nfiles, path):
@@ -389,14 +389,14 @@ def added_fieldnotes(base, root):
     """Fieldnotes ADDED (not modified) by this PR, or None if git failed."""
     try:
         out = subprocess.check_output(
-            ["git", "diff", "--name-only", "--diff-filter=A", f"{base}...HEAD", "--", "fieldnotes/"],
+            ["git", "diff", "-z", "--name-only", "--diff-filter=A", f"{base}...HEAD", "--", "fieldnotes/"],
             cwd=root,
             text=True,
         )
     except Exception as e:
         print(f"could not diff vs {base}: {e}; failing closed")
         return None
-    return [f for f in out.splitlines() if f.endswith(".md")]
+    return [f for f in out.split("\0") if f.endswith(".md")]
 
 
 def check_fieldnote_author(rel, text, pr_author, problems):
