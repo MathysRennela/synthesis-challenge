@@ -1,7 +1,67 @@
 # Synthesis Challenge
 
-Find cheaper fault-tolerant circuits for Hamiltonian evolution. Submissions are Clifford+T circuits for e^{−iHt}, checked by a static verifier to ε = 10⁻³ and ranked on T-count, T-depth and ancillas, task by task.
+Find cheaper fault-tolerant circuits for Hamiltonian evolution. A submission is a Clifford+T circuit for e^{−iHt}, or its controlled version, for a pinned Hamiltonian. A static verifier checks it to ε = 10⁻³, and each task ranks circuits on an exact Pareto frontier of T-count, T-depth and ancillas.
 
-This repository is being set up. Results are draft until the v0.1 suite is frozen.
+This README states the rules; the verifier in `verify/` is their binding implementation. Results are **draft** until the v0.1 suite is frozen.
+
+## Tasks
+
+Two tracks group the tasks. Tracks are never ranked or summed; each task has its own frontier.
+
+| Track | Task | Target qubits | Ancilla cap | t | Role |
+| --- | --- | ---: | ---: | ---: | --- |
+| `molecular-evolution` | H₂ STO-3G, Jordan–Wigner | 4 | 2 | 1 | smoke test, not ranked |
+| `molecular-evolution` | linear H₄ chain, STO-3G | 8 | 4 | 0.1 | scored |
+| `molecular-evolution` | LiH (2e, 4o), controlled | 8 + 1 | 3 | 0.1 | scored |
+| `lattice-evolution` | Fermi–Hubbard 2×2 plaquette | 8 | 4 | 0.25 | scored |
+| `lattice-evolution` | Fermi–Hubbard 1×4 chain, controlled | 8 + 1 | 3 | 0.25 | scored |
+| `lattice-evolution` | Heisenberg XXX chain with a uniform Z field | 10 | 0 | 0.2 | scored |
+
+The task files are under [`suite/tasks/`](suite/tasks/), pinned by SHA-256 in `suite/tasks/MANIFEST.json`.
+
+## What counts
+
+- **Valid:** the circuit uses only {H, S, Sdg, X, Y, Z, T, Tdg, CNOT, CZ}, stays within the task's qubit, gate and dense-op caps, and its phase-invariant clean-ancilla isometry error plus a pinned numerical margin is at most 10⁻³. A *dense op* is a maximal run of single-qubit gates on one qubit, with no two-qubit gate on that qubit in between, that contains at least one H: it is the only kind of step that costs the verifier a pass over the full state. The dense-op cap bounds verification time, not circuit quality; a Trotter circuit stays well inside it.
+- **Frontier:** no other entry on the task is at least as good on all of T-count, T-depth and ancillas and better on one.
+- **Find:** it dominates a point of the Find-frontier (the baselines plus earlier finds) and cuts T-count or T-depth by at least 5% against it, or uses fewer ancillas. Finds are settled on `main` in merge order, and only on scored tasks: the H₂ smoke task has valid and frontier entries but no finds.
+
+## A submission
+
+One directory per entry, `submissions/<id>/`, with `<id>` in lowercase `[a-z0-9-]`:
+
+- `circuit.txt`: the circuit, one line per run of single-qubit gates and one line per two-qubit gate.
+
+  ```text
+  synthesis-circuit 2
+  task molecular-evolution.h2-4q-uncontrolled-t1-eps1e-3
+  qubits 4
+  0 HT
+  CNOT 0 1
+  1 Ts
+  ```
+
+  A run line is a qubit and its single-qubit gates in order, one letter each: `H S s X Y Z T t`, where `s` and `t` are S† and T†. A two-qubit line is `CNOT control target` or `CZ a b`. The grammar is strict (ASCII, LF line endings, one space between fields, no blank lines or comments), and each circuit has exactly one valid text. Each run is maximal and sits directly before the next two-qubit gate on its qubit, in that gate's operand order. Runs with no later two-qubit gate come last, by qubit, and CZ lists the smaller qubit first. Single-qubit gates on different qubits commute, so this placement changes neither the circuit nor any figure it is ranked on, and circuits that differ only in how those gates interleave share one text. The SHA-256 of the file is the circuit's fingerprint. `verify.dumps_circuit` writes the canonical text from a gate list.
+- `submission.json`: the common envelope, with your GitHub handle in `authors` (written with its `@`), the task, the method and the SHA-256 of `circuit.txt`. Only the ids listed under `baselines` in `suite/suite.json` are baselines, and only they may set `"baseline": true`.
+
+The 14 baselines under `submissions/baseline-*` are examples of both files. They are second-order Trotter with gridsynth rotations, tuned against the verifier.
+
+## Check a circuit locally
+
+```sh
+uv sync --frozen --group dev
+uv run --frozen python verify/verify.py submissions/baseline-h2-4q-term-ordered/
+uv run --frozen pytest -q
+```
+
+## Layout
+
+| Path | Holds |
+| --- | --- |
+| `suite/` | `suite.json`, the committed Hamiltonians, the task files and their generators |
+| `verify/` | the trusted verifier, the frontier and result levels |
+| `baselines/` | the script that tunes and rebuilds the baselines |
+| `submissions/` | every entry, baselines included |
+| `calibration/` | the cap calibration script |
+| `tests/` | verifier, hostile-input, frontier and baseline tests |
 
 Licensed under the [Apache License 2.0](LICENSE).
