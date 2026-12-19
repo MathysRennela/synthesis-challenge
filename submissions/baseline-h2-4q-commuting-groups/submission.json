@@ -34,7 +34,7 @@
  "artifact": {
   "kind": "synthesis-circuit",
   "path": "circuit.txt",
-  "sha256": "bc97c28131a9d4c119b13e2dee53c472af2c03372be1a5b5d361bef2ecc2f68e"
+  "sha256": "ce43b4b50835a1e1822a6fdbda8d35872f223201dcefba449fee7653415ccfd2"
  },
  "provenance": {
   "source_repository": "https://github.com/unitaryfoundation/synthesis-challenge",
