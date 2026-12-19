@@ -515,27 +515,27 @@ def test_hostile_under_trotterized_fails_tolerance(synth):
 
 # --- result levels ---
 
-BAR = Fraction(SUITE["find_bar"])
+BAR = Fraction(SUITE["significance_bar"])
 
 
 def test_find_requires_dominance_and_the_bar():
     ff = [entry("base", 1000, 800, 0)]
-    assert frontier.find_witness(entry("x", 950, 800, 0), ff, BAR)[0]       # exactly 5%
-    assert not frontier.find_witness(entry("x", 951, 800, 0), ff, BAR)[0]   # 4.9%
-    assert frontier.find_witness(entry("x", 1000, 760, 0), ff, BAR)[0]      # T-depth 5%
-    assert not frontier.find_witness(entry("x", 900, 801, 0), ff, BAR)[0]   # regresses T-depth
-    assert not frontier.find_witness(entry("x", 900, 700, 1), ff, BAR)[0]   # regresses ancillas
+    assert frontier.significance_witness(entry("x", 950, 800, 0), ff, BAR)[0]       # exactly 5%
+    assert not frontier.significance_witness(entry("x", 951, 800, 0), ff, BAR)[0]   # 4.9%
+    assert frontier.significance_witness(entry("x", 1000, 760, 0), ff, BAR)[0]      # T-depth 5%
+    assert not frontier.significance_witness(entry("x", 900, 801, 0), ff, BAR)[0]   # regresses T-depth
+    assert not frontier.significance_witness(entry("x", 900, 700, 1), ff, BAR)[0]   # regresses ancillas
     ff2 = [entry("fan", 1000, 400, 3)]
-    ok, wit, reason = frontier.find_witness(entry("x", 1000, 400, 2), ff2, BAR)
+    ok, wit, reason = frontier.significance_witness(entry("x", 1000, 400, 2), ff2, BAR)
     assert ok and wit == "fan" and "ancillas" in reason
-    assert not frontier.find_witness(entry("x", 940, 700, 0, passed=False), ff, BAR)[0]
+    assert not frontier.significance_witness(entry("x", 940, 700, 0, passed=False), ff, BAR)[0]
 
 
 def test_bar_on_tiny_t_counts_uses_exact_arithmetic():
     ff = [entry("base", 20, 20, 0)]
-    assert frontier.find_witness(entry("x", 19, 20, 0), ff, BAR)[0]   # 19 <= 0.95 * 20
+    assert frontier.significance_witness(entry("x", 19, 20, 0), ff, BAR)[0]   # 19 <= 0.95 * 20
     ff = [entry("base", 21, 21, 0)]
-    assert not frontier.find_witness(entry("x", 20, 21, 0), ff, BAR)[0]  # 20 > 19.95
+    assert not frontier.significance_witness(entry("x", 20, 21, 0), ff, BAR)[0]  # 20 > 19.95
 
 
 def test_pareto_frontier_keeps_ties_and_trade_offs():
@@ -545,27 +545,27 @@ def test_pareto_frontier_keeps_ties_and_trade_offs():
     assert {x["submission_id"] for x in frontier.pareto_frontier([a, b, c, d, tie])} == {"A", "B", "D", "tie"}
 
 
-def test_replay_judges_in_merge_order_against_the_find_frontier():
+def test_replay_judges_in_merge_order_against_the_significance_frontier():
     base = [entry("base", 1000, 1000, 0)]
     # Two PRs validated against the same snapshot both beat the baseline by 6%.
     p1, p2 = entry("pr1", 940, 1000, 0), entry("pr2", 939, 1000, 0)
     levels, ff = frontier.replay(base, [p1, p2], BAR)
-    assert levels["pr1"]["level"] == "find" and levels["pr1"]["find_witness"] == "base"
-    # pr2 meets pr1 on main and is not 5% better than it: frontier entry, not a find.
-    assert levels["pr2"]["level"] == "frontier"
+    assert levels["pr1"]["level"] == "significant_record" and levels["pr1"]["significance_witness"] == "base"
+    # pr2 meets pr1 on main and is not 5% better than it: record, not a significant record.
+    assert levels["pr2"]["level"] == "record"
     assert [x["submission_id"] for x in ff] == ["pr1"]
     # Merged the other way round, the outcome flips.
     levels, _ = frontier.replay(base, [p2, p1], BAR)
-    assert levels["pr2"]["level"] == "find" and levels["pr1"]["level"] == "valid"
+    assert levels["pr2"]["level"] == "significant_record" and levels["pr1"]["level"] == "valid"
 
 
-def test_sub_bar_chain_cannot_ratchet_the_find_frontier():
+def test_sub_bar_chain_cannot_ratchet_the_significance_frontier():
     base = [entry("base", 1000, 1000, 0)]
     chain = [entry(f"s{i}", 1000 - 30 * i, 1000, 0) for i in range(1, 4)]  # 3% steps
     levels, ff = frontier.replay(base, chain, BAR)
-    assert [levels[f"s{i}"]["level"] for i in (1, 2)] == ["valid", "find"]
-    assert levels["s2"]["find_witness"] == "base"  # judged against the baseline, 6% cumulative
-    assert levels["s3"]["level"] == "frontier"     # only 3% better than the accepted find s2
+    assert [levels[f"s{i}"]["level"] for i in (1, 2)] == ["valid", "significant_record"]
+    assert levels["s2"]["significance_witness"] == "base"  # judged against the baseline, 6% cumulative
+    assert levels["s3"]["level"] == "record"     # only 3% better than the accepted significant record s2
     assert [x["submission_id"] for x in ff] == ["s2"]
 
 
@@ -573,22 +573,22 @@ def test_find_keeps_its_level_when_later_beaten():
     base = [entry("base", 1000, 1000, 0)]
     levels, _ = frontier.replay(base, [entry("a", 900, 1000, 0), entry("b", 800, 1000, 0),
                                        entry("bad", 1, 1, 0, passed=False)], BAR)
-    assert levels["a"]["level"] == "find" and levels["b"]["level"] == "find"
+    assert levels["a"]["level"] == "significant_record" and levels["b"]["level"] == "significant_record"
     assert levels["bad"]["level"] == "invalid"
 
 
 def test_advances_by_names_every_cleared_axis():
     ff = [entry("base", 1000, 1000, 2)]
-    v = frontier.find_verdict(entry("x", 1000, 900, 2), ff, BAR)
-    assert v["is_find"] and v["advances_by"] == ["t_depth"]
-    v = frontier.find_verdict(entry("x", 900, 900, 1), ff, BAR)
+    v = frontier.significance_verdict(entry("x", 1000, 900, 2), ff, BAR)
+    assert v["is_significant"] and v["advances_by"] == ["t_depth"]
+    v = frontier.significance_verdict(entry("x", 900, 900, 1), ff, BAR)
     assert v["advances_by"] == ["t_count", "t_depth", "ancillas"]
     assert v["reason"].startswith("T-count")
-    # Axes cleared against different Find-frontier points are all named.
+    # Axes cleared against different significance frontier points are all named.
     ff = [entry("p", 1000, 500, 0), entry("q", 600, 1000, 0)]
-    v = frontier.find_verdict(entry("x", 560, 470, 0), ff, BAR)
+    v = frontier.significance_verdict(entry("x", 560, 470, 0), ff, BAR)
     assert v["witness"] == "p" and v["advances_by"] == ["t_count", "t_depth"]
-    assert frontier.find_verdict(entry("x", 990, 500, 0), ff, BAR)["advances_by"] == []
+    assert frontier.significance_verdict(entry("x", 990, 500, 0), ff, BAR)["advances_by"] == []
     levels, _ = frontier.replay([entry("base", 1000, 1000, 0)], [entry("d", 1000, 900, 0)], BAR)
     assert levels["d"]["advances_by"] == ["t_depth"]
 
@@ -613,13 +613,13 @@ def test_ancilla_cells_nest_and_stay_inside_the_task_frontier():
             assert all(e in cells[k] for k in range(4))
 
 
-def test_cells_never_change_find_verdicts():
+def test_cells_never_change_significance_verdicts():
     base = [entry("b0", 1000, 1000, 0), entry("b3", 1000, 500, 3)]
-    # Leads the ancillas<=0 cell by 6% but is judged against the whole task's Find-frontier.
+    # Leads the ancillas<=0 cell by 6% but is judged against the whole task's significance frontier.
     levels, _ = frontier.replay(base, [entry("x", 940, 1000, 0)], BAR)
-    assert levels["x"]["level"] == "find" and levels["x"]["find_witness"] == "b0"
+    assert levels["x"]["level"] == "significant_record" and levels["x"]["significance_witness"] == "b0"
     levels, _ = frontier.replay(base, [entry("y", 990, 960, 0)], BAR)
-    assert levels["y"]["level"] == "frontier"  # leads the ancillas<=0 cell by 4%: not a find
+    assert levels["y"]["level"] == "record"  # leads the ancillas<=0 cell by 4%: not a significant record
 
 
 @needs_baselines
@@ -632,14 +632,14 @@ def test_baseline_cells_cover_each_ancilla_budget(baseline_receipts):
         assert top == {e["submission_id"] for e in frontier.pareto_frontier(entries)}
 
 
-def test_the_find_bar_must_be_exact():
+def test_the_significance_bar_must_be_exact():
     base = [entry("base", 100, 100, 0)]
     levels, _ = frontier.replay(base, [entry("x", 95, 100, 0)], "0.05")
-    assert levels["x"]["level"] == "find"  # exactly 5%
+    assert levels["x"]["level"] == "significant_record"  # exactly 5%
     with pytest.raises(TypeError):
         frontier.replay(base, [entry("x", 95, 100, 0)], 0.05)
     with pytest.raises(TypeError):
-        frontier.find_verdict(entry("x", 95, 100, 0), base, 0.05)
+        frontier.significance_verdict(entry("x", 95, 100, 0), base, 0.05)
 
 
 @pytest.mark.parametrize("bad", [9.9, True, "3", -1])
@@ -685,12 +685,12 @@ def test_lower_bound_counts_eigenvalues_outside_the_unit_circle():
 
 def test_every_reported_axis_has_a_supporting_witness():
     ff = [entry("P", 1000, 500, 0), entry("Q", 500, 1000, 0)]
-    v = frontier.find_verdict(entry("x", 500, 500, 0), ff, BAR)
+    v = frontier.significance_verdict(entry("x", 500, 500, 0), ff, BAR)
     assert v["advances_by"] == ["t_count", "t_depth"]
     assert v["witnesses"] == {"t_count": "P", "t_depth": "Q"}
     # The headline witness is the point clearing the most axes.
     ff = [entry("P", 1000, 500, 0), entry("R", 1000, 1000, 0)]
-    v = frontier.find_verdict(entry("x", 500, 500, 0), ff, BAR)
+    v = frontier.significance_verdict(entry("x", 500, 500, 0), ff, BAR)
     assert v["witness"] == "R" and v["advances_by"] == ["t_count", "t_depth"]
 
 
@@ -706,10 +706,10 @@ def test_the_smoke_task_has_no_finds():
     base = [{**entry("b", 6128, 4420, 0), "task_role": "smoke"}]
     better = {**entry("x", 5515, 3978, 0), "task_role": "smoke"}
     levels, ff = frontier.replay(base, [better], BAR)
-    assert levels["x"]["level"] == "frontier" and "no finds on a smoke task" in levels["x"]["find_reason"]
+    assert levels["x"]["level"] == "record" and "no significant records on a smoke task" in levels["x"]["reason"]
     assert [e["submission_id"] for e in ff] == ["b"]
     scored = {**entry("y", 5515, 3978, 0), "task_role": "scored"}
-    assert frontier.replay([entry("b", 6128, 4420, 0)], [scored], BAR)[0]["y"]["level"] == "find"
+    assert frontier.replay([entry("b", 6128, 4420, 0)], [scored], BAR)[0]["y"]["level"] == "significant_record"
 
 
 def test_replay_rejects_duplicate_or_missing_submission_ids():
@@ -920,3 +920,32 @@ def test_gate_only_cap_uses_the_worst_dense_share():
     d1 = calibrate_caps.max_dense_ops(cap + 1, n)
     assert d1 * per_dense + (cap + 1 - d1) * per_mono > spare
     assert cap < int(spare / (0.5 * per_dense + 0.5 * per_mono))
+
+
+def test_board_advancing_is_an_event_that_survives_being_beaten():
+    base = [entry("base", 1000, 1000, 0)]
+    a = entry("a", 980, 1000, 0)          # 2% better: a record, board-advancing, not significant
+    tie = entry("tie", 980, 1000, 0)      # joins the frontier as a co-record without moving it
+    b = entry("b", 900, 1000, 0)          # beats both
+    levels, _ = frontier.replay(base, [a, tie, b], BAR)
+    assert levels["a"]["board_advancing"] and levels["a"]["level"] == "valid"   # beaten, flag kept
+    assert not levels["tie"]["board_advancing"]
+    assert levels["b"]["board_advancing"] and levels["b"]["level"] == "significant_record"
+
+
+def test_co_records_share_the_record_level():
+    base = [entry("base", 1000, 1000, 0)]
+    levels, _ = frontier.replay(base, [entry("a", 980, 1000, 0), entry("tie", 980, 1000, 0)], BAR)
+    assert levels["a"]["level"] == levels["tie"]["level"] == "record"
+
+
+def test_every_significant_record_is_board_advancing():
+    import random
+    rng = random.Random(14)
+    for trial in range(300):
+        base = [entry(f"b{i}", rng.randint(80, 120), rng.randint(80, 120), rng.randint(0, 2)) for i in range(2)]
+        merged = [entry(f"m{i}", rng.randint(70, 120), rng.randint(70, 120), rng.randint(0, 2)) for i in range(8)]
+        levels, _ = frontier.replay(base, merged, BAR)
+        for sid, lv in levels.items():
+            if lv["level"] == "significant_record":
+                assert lv["board_advancing"], (trial, sid)

@@ -22,8 +22,8 @@
  },
  "numerical_unitarity_tol": 1e-10,
  "identity_floor_factor": 10.0,
- "find_bar": "0.05",
- "find_bar_status": "provisional until suite freeze",
+ "significance_bar": "0.05",
+ "significance_bar_status": "provisional until suite freeze",
  "tracks": {
   "molecular-evolution": "Molecular Hamiltonians: many non-local terms with a wide spread of coefficients.",
   "lattice-evolution": "Lattice Hamiltonians: few, geometrically local terms."
