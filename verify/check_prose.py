@@ -23,7 +23,8 @@ top-level directories gets no such excuse.
 
 Also refuses naming a unitaryfoundation repository that is not listed in
 PUBLIC_REPOSITORIES (a reader of this public repository may not be able to
-open it); leftover tool
+open it), in the PR body and notes and, on a pull request, in every line the
+change adds and every commit message it carries; leftover tool
 scaffolding (an unedited `synth submit` draft footer, HTML comments, unticked
 checklist boxes, TODO markers); session URLs; and a note `notes/<id>.md` whose
 `<id>` names no `submissions/<id>/` entry in the tree.
@@ -399,6 +400,66 @@ def added_fieldnotes(base, root):
     return [f for f in out.split("\0") if f.endswith(".md")]
 
 
+def added_lines(base, root):
+    """[(path, line)] for every line the change adds, or None if git failed.
+
+    Circuits are left out by pathspec: their grammar has room for gate names and
+    qubit indices only, never for text that could name a repository.
+    """
+    try:
+        out = subprocess.check_output(
+            ["git", "-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--no-renames", "-U0",
+             f"{base}...HEAD", "--", ".", ":(exclude)submissions/*/circuit.txt"],
+            cwd=root, text=True, errors="replace",
+        )
+    except Exception as e:
+        print(f"could not diff vs {base}: {e}; failing closed")
+        return None
+    lines, path = [], None
+    for line in out.split("\n"):
+        if line.startswith("+++ "):
+            path = line[6:] if line.startswith("+++ b/") else line[4:]
+        elif line.startswith("+") and path is not None:
+            lines.append((path, line[1:]))
+    return lines
+
+
+def commit_messages(base, root):
+    """[(short sha, message)] for every commit the change adds, or None if git failed."""
+    try:
+        out = subprocess.check_output(["git", "log", "--format=%h%x00%B%x00", f"{base}..HEAD"],
+                                      cwd=root, text=True, errors="replace")
+    except Exception as e:
+        print(f"could not list the commits since {base}: {e}; failing closed")
+        return None
+    parts = out.split("\0")
+    return [(parts[i].strip(), parts[i + 1]) for i in range(0, len(parts) - 1, 2)]
+
+
+def check_repository_names(base, root, problems):
+    """Apply the PUBLIC_REPOSITORIES allow-list to the added lines and the commit messages.
+
+    Path citations are a matter for notes and the PR body; here only one rule
+    applies, everywhere the change writes text: a unitaryfoundation repository
+    that is not listed as public must not be named. Returns False if git failed.
+    """
+    added = added_lines(base, root)
+    messages = commit_messages(base, root)
+    if added is None or messages is None:
+        return False
+    for path, line in added:
+        for name in unlisted_repositories(line):
+            entry = (f"{path} (added line)", "names a repository that is not listed as public", name)
+            if entry not in problems:
+                problems.append(entry)
+    for sha, message in messages:
+        for name in unlisted_repositories(message):
+            entry = (f"commit {sha} message", "names a repository that is not listed as public", name)
+            if entry not in problems:
+                problems.append(entry)
+    return True
+
+
 def check_fieldnote_author(rel, text, pr_author, problems):
     """A newly added fieldnote must credit the PR author's own handle."""
     fm = FRONTMATTER.match(text)
@@ -438,12 +499,18 @@ def main(argv):
     root = os.path.abspath(args.root)
 
     files = args.files
+    diff_mode = files is None and not args.all
     if files is None:
         files = all_prose(root) if args.all else changed_prose(args.base, root)
         if files is None:
             return 1
 
     problems = []
+    # On a pull request, the allow-list also covers every added line and every
+    # commit message: provenance headers, documents and submission data are
+    # where a reference to a private repository is most likely to slip in.
+    if diff_mode and not check_repository_names(args.base, root, problems):
+        return 1
     for rel in files:
         if rel in EXEMPT:
             continue

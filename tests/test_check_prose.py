@@ -20,6 +20,10 @@ import pytest
 
 import check_prose
 
+# An organisation repository that is not listed as public, built at runtime so
+# that no added line of this file names it (the check scans added lines too).
+UNLISTED_REPO = "unitaryfoundation" + "/internal-notes"
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "verify" / "check_prose.py"
 
@@ -136,9 +140,9 @@ def test_absolute_local_path_is_caught(tree, text):
 UNLISTED = "names a repository that is not listed as public"
 
 
-@pytest.mark.parametrize("text", ["as specified in unitaryfoundation/internal-notes",
-                                  "see https://github.com/unitaryfoundation/internal-notes/issues/1",
-                                  "cloned from unitaryfoundation/internal-notes.git"])
+@pytest.mark.parametrize("text", [f"as specified in {UNLISTED_REPO}",
+                                  f"see https://github.com/{UNLISTED_REPO}/issues/1",
+                                  f"cloned from {UNLISTED_REPO}.git"])
 def test_unlisted_org_repository_is_caught(tree, text):
     assert problems_for(text, tree) == [UNLISTED]
 
@@ -341,3 +345,92 @@ def test_added_fieldnote_without_frontmatter_fails(tmp_path):
 def test_modified_fieldnote_is_exempt_from_attribution(tmp_path):
     r = fieldnote_repo(tmp_path, '---\nauthor: "@someone"\n---\n\nold, typo fixed\n', modify=True)
     assert r.returncode == 0, r.stdout
+
+
+# --- the allow-list over added lines and commit messages ---
+
+def _git_repo(tmp_path):
+    import subprocess
+
+    root = tmp_path / "repo"
+    root.mkdir()
+
+    def git(*a):
+        subprocess.run(["git", *a], cwd=root, check=True, capture_output=True)
+
+    git("init", "-q", "-b", "main")
+    git("config", "user.email", "t@example.org")
+    git("config", "user.name", "t")
+    (root / "README.md").write_text("# r\n")
+    git("add", "-A")
+    git("commit", "-qm", "base")
+    git("switch", "-qc", "pr")
+    return root, git
+
+
+def _run_diff_mode(root):
+    return check_prose.main(["--root", str(root), "--base", "main"])
+
+
+def test_added_line_naming_an_unlisted_repository_is_refused(tmp_path, capsys):
+    root, git = _git_repo(tmp_path)
+    (root / "verify").mkdir()
+    (root / "verify" / "x.py").write_text(f"# copied from {UNLISTED_REPO}\nx = 1\n")
+    git("add", "-A")
+    git("commit", "-qm", "add x")
+    assert _run_diff_mode(root) == 1
+    out = capsys.readouterr().out
+    assert "verify/x.py (added line)" in out and f"{UNLISTED_REPO}" in out
+
+
+def test_submission_provenance_naming_an_unlisted_repository_is_refused(tmp_path, capsys):
+    root, git = _git_repo(tmp_path)
+    d = root / "submissions" / "entry"
+    d.mkdir(parents=True)
+    (d / "submission.json").write_text('{"provenance": {"source_repository": '
+                                       f'"https://github.com/{UNLISTED_REPO}"}}}}\n')
+    git("add", "-A")
+    git("commit", "-qm", "add entry")
+    assert _run_diff_mode(root) == 1
+    assert "submissions/entry/submission.json (added line)" in capsys.readouterr().out
+
+
+def test_commit_message_naming_an_unlisted_repository_is_refused(tmp_path, capsys):
+    root, git = _git_repo(tmp_path)
+    (root / "a.md").write_text("plain\n")
+    git("add", "-A")
+    git("commit", "-qm", f"Port the check from {UNLISTED_REPO}")
+    assert _run_diff_mode(root) == 1
+    out = capsys.readouterr().out
+    assert "message" in out and f"{UNLISTED_REPO}" in out
+
+
+def test_public_names_other_owners_and_circuits_pass(tmp_path, capsys):
+    root, git = _git_repo(tmp_path)
+    (root / "a.md").write_text("Copied from unitaryfoundation/qldpc-challenge; see someone/private-thing.\n")
+    d = root / "submissions" / "entry"
+    d.mkdir(parents=True)
+    (d / "circuit.txt").write_text(f"synthesis-circuit 1\n{UNLISTED_REPO}\n")
+    git("add", "-A")
+    git("commit", "-qm", "Copy from unitaryfoundation/qldpc-challenge")
+    assert _run_diff_mode(root) == 0, capsys.readouterr().out
+
+
+def test_lines_already_on_the_base_are_not_rescanned(tmp_path, capsys):
+    root, git = _git_repo(tmp_path)
+    git("switch", "-q", "main")
+    (root / "old.md").write_text(f"from {UNLISTED_REPO}\n")
+    git("add", "-A")
+    git("commit", "-qm", "old")
+    git("switch", "-q", "pr")
+    git("merge", "-q", "main", "-m", "merge main")
+    (root / "new.md").write_text("fresh\n")
+    git("add", "-A")
+    git("commit", "-qm", "new")
+    # The base is main's tip: only the PR's own lines and commits count.
+    assert _run_diff_mode(root) == 0, capsys.readouterr().out
+
+
+def test_an_unknown_base_fails_closed_for_the_line_scan(tmp_path, capsys):
+    root, git = _git_repo(tmp_path)
+    assert check_prose.main(["--root", str(root), "--base", "no-such-ref"]) == 1
