@@ -30,6 +30,13 @@ SUITE = HERE.parent
 sys.path.insert(0, str(SUITE.parent / "verify"))
 from hamiltonian import PAULI, hamiltonian_matrix, pauli_matrix  # noqa: E402,F401
 
+# The task files are hashed, so they must rebuild byte for byte on any machine.
+# Values computed from an eigendecomposition differ across LAPACK builds in the
+# last digits: they are rounded to DERIVED_DECIMALS places, and the expm/eigh
+# cross-check records only that it met REFERENCE_TOL, never its rounding noise.
+DERIVED_DECIMALS = 10
+REFERENCE_TOL = 1e-12
+
 def h2_sto3g_jw():
     """Exact 4-qubit H2 STO-3G Hamiltonian at R = 0.735 A under Jordan-Wigner.
 
@@ -202,7 +209,7 @@ def main():
         evals, evecs = eigh(H)
         U_eigh = (evecs * np.exp(-1j * evals * t)) @ evecs.conj().T
         ref_delta = float(np.linalg.norm(U_expm - U_eigh, ord=2))
-        if ref_delta > 1e-12:
+        if ref_delta > REFERENCE_TOL:
             raise RuntimeError(f"{tid}: expm vs eigh disagreement {ref_delta:.3e}")
 
         phases = list(-evals * t) + ([0.0] if task["controlled"] else [])
@@ -232,10 +239,10 @@ def main():
             "max_dense_ops": task["max_dense_ops"],
             "t": t,
             "epsilon": eps,
-            "ground_state_energy": float(evals[0]),
-            "spectral_norm_Ht": float(np.max(np.abs(evals)) * abs(t)),
-            "identity_circuit_error": id_err,
-            "expm_vs_eigh_delta": ref_delta,
+            "ground_state_energy": round(float(evals[0]), DERIVED_DECIMALS),
+            "spectral_norm_Ht": round(float(np.max(np.abs(evals)) * abs(t)), DERIVED_DECIMALS),
+            "identity_circuit_error": round(id_err, DERIVED_DECIMALS),
+            "expm_vs_eigh_below": REFERENCE_TOL,
             "terms": [[p, c] for p, c in terms],
         }
         text = dumps_canonical(bundle)
@@ -252,8 +259,8 @@ def main():
             "t": t,
             "epsilon": eps,
             "ground_state_energy": round(float(evals[0]), 8),
-            "identity_circuit_error": id_err,
-            "expm_vs_eigh_delta": ref_delta,
+            "identity_circuit_error": round(id_err, DERIVED_DECIMALS),
+            "expm_vs_eigh_below": REFERENCE_TOL,
         }
         print(f"{tid}: n_tgt={target_qubits} anc<={task['max_ancillas']} terms={len(terms):3d} "
               f"E0={evals[0]:.6f} id_err={id_err:.3e} ref_delta={ref_delta:.2e}")

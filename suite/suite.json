@@ -112,5 +112,22 @@
   }
  ],
  "dense_op_caps_status": "draft: from a workstation run of calibrate_caps.py; set at freeze on the pinned ubuntu-24.04 runner so a worst-case circuit verifies within 30 s",
- "tasks_manifest_sha256": "34cc713a9227ddf37b0d5e388596c6c9ee2a0010de197638db30b42d1b726730"
+ "tasks_manifest_sha256": "2f2ff5fdc057b79820161f366b4e85a9bb805efe428aa191810a22b91770bf07",
+ "baselines": [
+  "baseline-h2-4q-commuting-groups",
+  "baseline-h2-4q-term-ordered",
+  "baseline-h4-chain-8q-commuting-groups",
+  "baseline-h4-chain-8q-term-ordered",
+  "baseline-heisenberg-10q-commuting-groups",
+  "baseline-heisenberg-10q-term-ordered",
+  "baseline-hubbard-1x4-8q-ancilla-fanout",
+  "baseline-hubbard-1x4-8q-commuting-groups",
+  "baseline-hubbard-1x4-8q-term-ordered",
+  "baseline-hubbard-2x2-8q-commuting-groups",
+  "baseline-hubbard-2x2-8q-term-ordered",
+  "baseline-lih-8q-ancilla-fanout",
+  "baseline-lih-8q-commuting-groups",
+  "baseline-lih-8q-term-ordered"
+ ],
+ "baselines_status": "the only submission ids that are baselines; a submission's \"baseline\" flag must agree with this list"
 }
