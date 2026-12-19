@@ -29,18 +29,18 @@ The task files are under [`suite/tasks/`](suite/tasks/), pinned by SHA-256 in `s
 
 One directory per entry, `submissions/<id>/`, with `<id>` in lowercase `[a-z0-9-]`:
 
-- `circuit.txt`: the circuit, one gate per line.
+- `circuit.txt`: the circuit, one line per run of single-qubit gates and one line per two-qubit gate.
 
   ```text
-  synthesis-circuit 1
+  synthesis-circuit 2
   task molecular-evolution.h2-4q-uncontrolled-t1-eps1e-3
   qubits 4
-  H 0
+  0 HT
   CNOT 0 1
-  T 1
+  1 Ts
   ```
 
-  The grammar is strict: ASCII with LF line endings, one space between fields, no blank lines or comments. Each circuit therefore has one valid spelling, and its SHA-256 is its fingerprint.
+  A run line is a qubit and its single-qubit gates in order, one letter each: `H S s X Y Z T t`, where `s` and `t` are S† and T†. A two-qubit line is `CNOT control target` or `CZ a b`. The grammar is strict (ASCII, LF line endings, one space between fields, no blank lines or comments), and each circuit has exactly one valid text. Each run is maximal and sits directly before the next two-qubit gate on its qubit, in that gate's operand order. Runs with no later two-qubit gate come last, by qubit, and CZ lists the smaller qubit first. Single-qubit gates on different qubits commute, so this placement changes neither the circuit nor any figure it is ranked on, and circuits that differ only in how those gates interleave share one text. The SHA-256 of the file is the circuit's fingerprint. `verify.dumps_circuit` writes the canonical text from a gate list.
 - `submission.json`: the common envelope, with your GitHub handle in `authors` (written with its `@`), the task, the method and the SHA-256 of `circuit.txt`. Only the ids listed under `baselines` in `suite/suite.json` are baselines, and only they may set `"baseline": true`.
 
 The 14 baselines under `submissions/baseline-*` are examples of both files. They are second-order Trotter with gridsynth rotations, tuned against the verifier.

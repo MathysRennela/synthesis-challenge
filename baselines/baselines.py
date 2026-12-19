@@ -514,8 +514,13 @@ def baseline_dirs():
             yield d
 
 
-def rebuild(ids=None):
-    """Rebuild each baseline circuit from its recorded recipe and compare it byte for byte."""
+def rebuild(ids=None, write=False):
+    """Rebuild each baseline circuit from its recorded recipe and compare it byte for byte.
+
+    With write=True, rewrite circuit.txt and the envelope's artifact.sha256
+    instead of comparing: for a change of the circuit format, where the
+    circuit is the same and only its text changes.
+    """
     synth = GridSynth()
     bad = []
     for d in baseline_dirs():
@@ -536,6 +541,12 @@ def rebuild(ids=None):
         circ = build_trotter_circuit(task, synth, steps=rec["steps"], precision=rec["rotation_precision"],
                                      variant=rec["variant"])
         text = verify.dumps_circuit(task["id"], circ["n_qubits"], circ["gates"])
+        if write:
+            (d / verify.CIRCUIT_FILE).write_text(text)
+            env["artifact"]["sha256"] = verify.sha256_bytes(text.encode("ascii"))
+            (d / verify.ENVELOPE_FILE).write_text(json.dumps(env, indent=1, ensure_ascii=False) + "\n")
+            print(f"{d.name}: rewritten", flush=True)
+            continue
         same = text.encode("ascii") == (d / verify.CIRCUIT_FILE).read_bytes()
         print(f"{d.name}: {'reproduced' if same else 'DIFFERS'}", flush=True)
         if not same:
@@ -552,9 +563,11 @@ def main():
                     help="commit of this repository the tuning ran at, recorded in each submission.json")
     ap.add_argument("--rebuild", nargs="*", metavar="SUBMISSION_ID",
                     help="rebuild baselines from their recipes and compare; default all")
+    ap.add_argument("--write", action="store_true",
+                    help="with --rebuild: rewrite circuit.txt and its hash instead of comparing (format changes)")
     args = ap.parse_args()
     if args.rebuild is not None:
-        rebuild(args.rebuild)
+        rebuild(args.rebuild, write=args.write)
     else:
         run(args.task, args.variant, args.source_revision)
 

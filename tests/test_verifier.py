@@ -347,6 +347,46 @@ def test_hostile_bytes_get_a_rejection_receipt(name):
         assert res["artifact_sha256"] == verify.sha256_bytes(raw)
 
 
+def test_equivalent_interleavings_have_one_text():
+    a = [["H", 0], ["T", 1], ["CNOT", 0, 1], ["S", 2], ["H", 0]]
+    b = [["T", 1], ["S", 2], ["H", 0], ["CNOT", 0, 1], ["H", 0]]
+    assert verify.dumps_circuit(SMOKE, 4, a) == verify.dumps_circuit(SMOKE, 4, b)
+    assert verify.dumps_circuit(SMOKE, 4, [["CZ", 1, 0]]) == verify.dumps_circuit(SMOKE, 4, [["CZ", 0, 1]])
+    text = verify.dumps_circuit(SMOKE, 4, a)
+    assert text.splitlines()[3:] == ["0 H", "1 T", "CNOT 0 1", "0 H", "2 S"]
+
+
+def test_canonical_reordering_keeps_resources_and_the_unitary(valid_h2_circuit):
+    import random
+    c = valid_h2_circuit
+    rng = random.Random(3)
+    # Shuffle single-qubit gates across qubits without changing each qubit's own
+    # sequence or the order of the two-qubit gates.
+    gates, out, pend = c["gates"], [], []
+    for g in gates:
+        if len(g) == 2:
+            pend.append(g)
+        else:
+            per_q = {}
+            for x in pend:
+                per_q.setdefault(x[1], []).append(x)
+            pend = []
+            order = [q for q, xs in per_q.items() for _ in xs]
+            rng.shuffle(order)
+            idx = {q: 0 for q in per_q}
+            for q in order:
+                out.append(per_q[q][idx[q]]); idx[q] += 1
+            out.append(g)
+    out.extend(pend)
+    shuffled = {**c, "gates": out}
+    r1, r2 = verify.verify_circuit(c), verify.verify_circuit(shuffled)
+    assert r1["resources"] == r2["resources"] and r1["dense_ops"] == r2["dense_ops"]
+    assert abs(r1["error"]["achieved_error"] - r2["error"]["achieved_error"]) < 1e-12
+    t1 = verify.dumps_circuit(c["task_id"], c["n_qubits"], c["gates"])
+    assert t1 == verify.dumps_circuit(c["task_id"], c["n_qubits"], out)
+    assert verify.verify_circuit_bytes(t1.encode())["resources"] == r1["resources"]
+
+
 def test_oversized_file_is_not_read(tmp_path, monkeypatch):
     path = tmp_path / "circuit.txt"
     with open(path, "wb") as f:
