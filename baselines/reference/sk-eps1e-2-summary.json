@@ -1,0 +1,335 @@
+{
+ "suite_version": "0.1.0-draft",
+ "tasks": {
+  "pauli-evolution.h2-4q-uncontrolled-t1-eps1e-2": {
+   "frontier": [
+    "trotter2-sk",
+    "trotter2-grouped"
+   ],
+   "entries": [
+    {
+     "submission_id": "trotter1-sk",
+     "passed": true,
+     "resources": {
+      "t_count": 142848,
+      "t_depth": 101904,
+      "ancillas": 0,
+      "logical_qubits": 4,
+      "clifford_count": 247296,
+      "cnot_count": 864,
+      "cz_count": 0,
+      "total_gates": 390144,
+      "circuit_depth": 278016,
+      "toffoli_equivalents": 35712.0,
+      "logical_spacetime_volume": 142848.0
+     },
+     "achieved_error": 0.006078258849408082,
+     "ancilla_leakage": 0.0,
+     "verify_seconds": 0.8065,
+     "baseline_params": {
+      "order": 1,
+      "steps": 24,
+      "rz_err": 0.0005,
+      "fanout_ancillas": 0,
+      "synthesis_seconds": 25.0
+     }
+    },
+    {
+     "submission_id": "trotter2-sk",
+     "passed": true,
+     "resources": {
+      "t_count": 18591,
+      "t_depth": 13564,
+      "ancillas": 0,
+      "logical_qubits": 4,
+      "clifford_count": 31556,
+      "cnot_count": 132,
+      "cz_count": 0,
+      "total_gates": 50147,
+      "circuit_depth": 36493,
+      "toffoli_equivalents": 4647.75,
+      "logical_spacetime_volume": 18591.0
+     },
+     "achieved_error": 0.004867835107460539,
+     "ancilla_leakage": 0.0,
+     "verify_seconds": 0.1011,
+     "baseline_params": {
+      "order": 2,
+      "steps": 2,
+      "rz_err": 0.0005,
+      "fanout_ancillas": 0,
+      "synthesis_seconds": 2.723
+     }
+    },
+    {
+     "submission_id": "trotter2-grouped",
+     "passed": true,
+     "resources": {
+      "t_count": 19916,
+      "t_depth": 12434,
+      "ancillas": 0,
+      "logical_qubits": 4,
+      "clifford_count": 33742,
+      "cnot_count": 132,
+      "cz_count": 0,
+      "total_gates": 53658,
+      "circuit_depth": 33249,
+      "toffoli_equivalents": 4979.0,
+      "logical_spacetime_volume": 19916.0
+     },
+     "achieved_error": 0.0049618841218030925,
+     "ancilla_leakage": 0.0,
+     "verify_seconds": 0.1035,
+     "baseline_params": {
+      "order": 2,
+      "steps": 2,
+      "rz_err": 0.0005,
+      "fanout_ancillas": 0,
+      "synthesis_seconds": 0.81
+     }
+    }
+   ]
+  },
+  "pauli-evolution.hubbard-2x2-8q-uncontrolled-t0.25-eps1e-2": {
+   "frontier": [
+    "trotter2-sk",
+    "trotter2-grouped"
+   ],
+   "entries": [
+    {
+     "submission_id": "trotter1-sk",
+     "passed": false,
+     "resources": null,
+     "achieved_error": null,
+     "ancilla_leakage": null,
+     "verify_seconds": 0.073,
+     "baseline_params": null
+    },
+    {
+     "submission_id": "trotter2-sk",
+     "passed": true,
+     "resources": {
+      "t_count": 134539,
+      "t_depth": 131634,
+      "ancillas": 0,
+      "logical_qubits": 8,
+      "clifford_count": 221446,
+      "cnot_count": 1140,
+      "cz_count": 0,
+      "total_gates": 355985,
+      "circuit_depth": 347840,
+      "toffoli_equivalents": 33634.75,
+      "logical_spacetime_volume": 269078.0
+     },
+     "achieved_error": 0.009394734188909295,
+     "ancilla_leakage": 0.0,
+     "verify_seconds": 0.632,
+     "baseline_params": {
+      "order": 2,
+      "steps": 6,
+      "rz_err": 0.0005,
+      "fanout_ancillas": 0,
+      "synthesis_seconds": 5.66
+     }
+    },
+    {
+     "submission_id": "trotter2-grouped",
+     "passed": true,
+     "resources": {
+      "t_count": 141216,
+      "t_depth": 60504,
+      "ancillas": 0,
+      "logical_qubits": 8,
+      "clifford_count": 232756,
+      "cnot_count": 1176,
+      "cz_count": 0,
+      "total_gates": 373972,
+      "circuit_depth": 159842,
+      "toffoli_equivalents": 35304.0,
+      "logical_spacetime_volume": 282432.0
+     },
+     "achieved_error": 0.007524168103593191,
+     "ancilla_leakage": 0.0,
+     "verify_seconds": 0.6625,
+     "baseline_params": {
+      "order": 2,
+      "steps": 6,
+      "rz_err": 0.0015,
+      "fanout_ancillas": 0,
+      "synthesis_seconds": 2.326
+     }
+    }
+   ]
+  },
+  "pauli-evolution.hubbard-1x4-8q-controlled-t0.25-eps1e-2": {
+   "frontier": [
+    "trotter2-sk",
+    "trotter2-grouped",
+    "trotter2-ancilla-fanout"
+   ],
+   "entries": [
+    {
+     "submission_id": "trotter1-sk",
+     "passed": false,
+     "resources": null,
+     "achieved_error": null,
+     "ancilla_leakage": null,
+     "verify_seconds": 0.3714,
+     "baseline_params": null
+    },
+    {
+     "submission_id": "trotter2-sk",
+     "passed": true,
+     "resources": {
+      "t_count": 113714,
+      "t_depth": 112468,
+      "ancillas": 0,
+      "logical_qubits": 9,
+      "clifford_count": 189860,
+      "cnot_count": 608,
+      "cz_count": 0,
+      "total_gates": 303574,
+      "circuit_depth": 300148,
+      "toffoli_equivalents": 28428.5,
+      "logical_spacetime_volume": 255856.5
+     },
+     "achieved_error": 0.007970980599104513,
+     "ancilla_leakage": 0.0,
+     "verify_seconds": 3.3925,
+     "baseline_params": {
+      "order": 2,
+      "steps": 3,
+      "rz_err": 0.0015,
+      "fanout_ancillas": 0,
+      "synthesis_seconds": 9.035
+     }
+    },
+    {
+     "submission_id": "trotter2-grouped",
+     "passed": true,
+     "resources": {
+      "t_count": 121334,
+      "t_depth": 63666,
+      "ancillas": 0,
+      "logical_qubits": 9,
+      "clifford_count": 202570,
+      "cnot_count": 624,
+      "cz_count": 0,
+      "total_gates": 323904,
+      "circuit_depth": 171375,
+      "toffoli_equivalents": 30333.5,
+      "logical_spacetime_volume": 273001.5
+     },
+     "achieved_error": 0.005741543881049643,
+     "ancilla_leakage": 0.0,
+     "verify_seconds": 3.6214,
+     "baseline_params": {
+      "order": 2,
+      "steps": 3,
+      "rz_err": 0.0015,
+      "fanout_ancillas": 0,
+      "synthesis_seconds": 7.748
+     }
+    },
+    {
+     "submission_id": "trotter2-ancilla-fanout",
+     "passed": true,
+     "resources": {
+      "t_count": 121334,
+      "t_depth": 42108,
+      "ancillas": 3,
+      "logical_qubits": 12,
+      "clifford_count": 202576,
+      "cnot_count": 630,
+      "cz_count": 0,
+      "total_gates": 323910,
+      "circuit_depth": 112555,
+      "toffoli_equivalents": 30333.5,
+      "logical_spacetime_volume": 364002.0
+     },
+     "achieved_error": 0.005741543881057756,
+     "ancilla_leakage": 0.0,
+     "verify_seconds": 8.2892,
+     "baseline_params": {
+      "order": 2,
+      "steps": 3,
+      "rz_err": 0.0015,
+      "fanout_ancillas": 3,
+      "synthesis_seconds": 15.888
+     }
+    }
+   ]
+  },
+  "pauli-evolution.heisenberg-10q-uncontrolled-t0.2-eps1e-2": {
+   "frontier": [
+    "trotter2-sk",
+    "trotter2-grouped"
+   ],
+   "entries": [
+    {
+     "submission_id": "trotter1-sk",
+     "passed": false,
+     "resources": null,
+     "achieved_error": null,
+     "ancilla_leakage": null,
+     "verify_seconds": 0.1075,
+     "baseline_params": null
+    },
+    {
+     "submission_id": "trotter2-sk",
+     "passed": true,
+     "resources": {
+      "t_count": 121094,
+      "t_depth": 92602,
+      "ancillas": 0,
+      "logical_qubits": 10,
+      "clifford_count": 209951,
+      "cnot_count": 426,
+      "cz_count": 0,
+      "total_gates": 331045,
+      "circuit_depth": 252387,
+      "toffoli_equivalents": 30273.5,
+      "logical_spacetime_volume": 302735.0
+     },
+     "achieved_error": 0.006843634769196995,
+     "ancilla_leakage": 0.0,
+     "verify_seconds": 8.2694,
+     "baseline_params": {
+      "order": 2,
+      "steps": 4,
+      "rz_err": 0.0005,
+      "fanout_ancillas": 0,
+      "synthesis_seconds": 58.717
+     }
+    },
+    {
+     "submission_id": "trotter2-grouped",
+     "passed": true,
+     "resources": {
+      "t_count": 124024,
+      "t_depth": 23464,
+      "ancillas": 0,
+      "logical_qubits": 10,
+      "clifford_count": 215180,
+      "cnot_count": 432,
+      "cz_count": 0,
+      "total_gates": 339204,
+      "circuit_depth": 64026,
+      "toffoli_equivalents": 31006.0,
+      "logical_spacetime_volume": 310060.0
+     },
+     "achieved_error": 0.009930070733615626,
+     "ancilla_leakage": 0.0,
+     "verify_seconds": 8.0583,
+     "baseline_params": {
+      "order": 2,
+      "steps": 4,
+      "rz_err": 0.0005,
+      "fanout_ancillas": 0,
+      "synthesis_seconds": 52.553
+     }
+    }
+   ]
+  }
+ }
+}

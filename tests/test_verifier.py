@@ -1,0 +1,701 @@
+"""Tests for the Synthesis Challenge static verifier, result levels, suite and baselines."""
+
+import json
+import math
+import os
+import pathlib
+from fractions import Fraction
+
+import numpy as np
+import pytest
+
+import baselines
+import build_suite
+import frontier
+import hostile
+import verify
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SUITE_DIR = ROOT / "suite"
+SUITE = json.loads((SUITE_DIR / "suite.json").read_text())
+SMOKE = hostile.SMOKE
+BASELINE_DIRS = sorted(d for d in (ROOT / "submissions").glob("*/")
+                       if (d / "submission.json").is_file()
+                       and json.loads((d / "submission.json").read_text()).get("baseline") is True)
+needs_baselines = pytest.mark.skipif(not BASELINE_DIRS, reason="no baseline submissions committed")
+
+
+@pytest.fixture(scope="module")
+def synth():
+    return baselines.GridSynth()
+
+
+@pytest.fixture(scope="module")
+def valid_h2_circuit(synth):
+    task, _ = verify.load_task(SMOKE)
+    return baselines.build_trotter_circuit(task, synth, steps=6, precision=1e-5,
+                                           variant="trotter2-gridsynth", submission_id="test-valid-h2")
+
+
+@pytest.fixture(scope="session")
+def baseline_receipts():
+    """Verify every committed baseline submission once."""
+    return {d.name: verify.verify_submission_dir(d) for d in BASELINE_DIRS}
+
+
+def write_submission(root, sub_id, circuit, envelope_bytes=None):
+    """A submissions/<id>/ directory for `circuit`, with a valid envelope unless one is given."""
+    d = root / sub_id
+    d.mkdir()
+    text = verify.dumps_circuit(circuit["task_id"], circuit["n_qubits"], circuit["gates"])
+    (d / "circuit.txt").write_text(text)
+    env = valid_envelope(sub_id, circuit, text)
+    (d / "submission.json").write_bytes(envelope_bytes if envelope_bytes is not None
+                                        else (json.dumps(env, indent=1) + "\n").encode())
+    return d
+
+
+def valid_envelope(sub_id, circuit, text):
+    return {"schema_version": "0.1.0", "challenge_id": "ft.block-synthesis", "challenge_version": SUITE["version"],
+            "track_id": "molecular-evolution", "task_ids": [f"{circuit['task_id']}@{SUITE['version']}"],
+            "submission_id": sub_id, "authors": ["@someone"],
+            "artifact": {"kind": "synthesis-circuit", "path": "circuit.txt",
+                         "sha256": verify.sha256_bytes(text.encode("ascii"))},
+            "provenance": {"source_repository": "https://example.org/x", "source_revision": "0" * 40}}
+
+
+def entry(sid, t, d, a, passed=True):
+    return {"submission_id": sid, "passed": passed,
+            "resources": {"t_count": t, "t_depth": d, "ancillas": a}}
+
+
+# --- suite ---
+
+def test_suite_matches_adr_0009():
+    assert SUITE["epsilon"] == 1e-3
+    assert set(SUITE["tracks"]) == {"molecular-evolution", "lattice-evolution"}
+    by_track = {}
+    for t in SUITE["tasks"]:
+        by_track.setdefault(t["track"], []).append(t)
+    assert len(by_track["molecular-evolution"]) == 3 and len(by_track["lattice-evolution"]) == 3
+    scored = [t for t in SUITE["tasks"] if t["role"] == "scored"]
+    assert len(scored) == 5
+    assert sum(t["controlled"] for t in scored) == 2
+    assert SUITE["max_total_qubits"] == 12
+    assert set(SUITE["gate_set"]) == {"H", "S", "Sdg", "X", "Y", "Z", "CNOT", "CZ", "T", "Tdg"}
+
+
+def test_manifest_integrity_reference_check_and_identity_floor():
+    manifest = json.loads((SUITE_DIR / "tasks" / "MANIFEST.json").read_text())
+    assert set(manifest["tasks"]) == {t["id"] for t in SUITE["tasks"]}
+    floor = SUITE["identity_floor_factor"] * SUITE["epsilon"]
+    for tid, meta in manifest["tasks"].items():
+        task, _ = verify.load_task(tid)
+        assert task["id"] == tid
+        assert meta["expm_vs_eigh_delta"] < 1e-12
+        assert task["identity_circuit_error"] >= floor
+        assert task["target_qubits"] + task["max_ancillas"] <= SUITE["max_total_qubits"]
+        assert 0 < task["max_dense_ops"] <= task["max_gates"]
+
+
+def test_manifest_is_pinned_in_suite_json():
+    assert SUITE["tasks_manifest_sha256"] == verify.sha256_file(SUITE_DIR / "tasks" / "MANIFEST.json")
+    assert "suite/tasks/MANIFEST.json" in verify.VERIFIER_FILES
+
+
+def test_task_and_manifest_edited_together_are_caught(tmp_path, monkeypatch):
+    import shutil
+    suite_dir = tmp_path / "suite"
+    shutil.copytree(SUITE_DIR / "tasks", suite_dir / "tasks")
+    shutil.copy(SUITE_DIR / "suite.json", suite_dir / "suite.json")
+    monkeypatch.setattr(verify, "SUITE_DIR", suite_dir)
+    monkeypatch.setattr(verify, "TASKS_DIR", suite_dir / "tasks")
+    verify.load_task(SMOKE)  # the copy is intact
+    tpath = suite_dir / "tasks" / f"{SMOKE}.json"
+    task = json.loads(tpath.read_text())
+    task["epsilon"] = 0.1
+    tpath.write_text(json.dumps(task))
+    mpath = suite_dir / "tasks" / "MANIFEST.json"
+    manifest = json.loads(mpath.read_text())
+    manifest["tasks"][SMOKE]["sha256"] = verify.sha256_file(tpath)
+    mpath.write_text(json.dumps(manifest, indent=1) + "\n")
+    with pytest.raises(RuntimeError, match="tasks_manifest_sha256"):
+        verify.load_task(SMOKE)
+
+
+def test_symlinked_submission_directory_is_refused(tmp_path, valid_h2_circuit):
+    real = write_submission(tmp_path, "real-entry", valid_h2_circuit)
+    (tmp_path / "alias-entry").symlink_to(real)
+    assert verify.verify_submission_dir(real)["passed"]
+    res = verify.verify_submission_dir(tmp_path / "alias-entry")
+    assert not res["passed"] and "real directory" in res["reason"]
+
+
+def test_identity_error_matches_direct_minimisation():
+    task, _ = verify.load_task("molecular-evolution.lih-8q-controlled-t0.1-eps1e-3")
+    U = verify.target_unitary(task)
+    V = np.eye(U.shape[0], dtype=np.complex128)
+    direct = verify.phase_invariant_isometry_error(V, np.arange(U.shape[0]), U)["achieved_error"]
+    assert direct == pytest.approx(task["identity_circuit_error"], abs=1e-8)
+    # Short-time approximation: about (lambda_max - lambda_min) t / 2.
+    assert build_suite.identity_error([0.0, 0.02]) == pytest.approx(0.01, rel=1e-4)
+
+
+def test_molecular_tasks_read_committed_data_only():
+    for t in SUITE["tasks"]:
+        if t["model"] not in build_suite.MOLECULAR_MODELS:
+            continue
+        task, _ = verify.load_task(t["id"])
+        src = task["hamiltonian_source"]
+        data_path = SUITE_DIR / src["file"]
+        assert verify.sha256_file(data_path) == src["sha256"]
+        data = json.loads(data_path.read_text())
+        assert [list(x) for x in data["terms"]] == task["terms"]
+        assert abs(data["sector_ground_energy"] - data["casci_energy"]) < 1e-8
+        for key in ("geometry", "basis", "active_orbitals", "qubit_ordering",
+                    "truncation_threshold", "identity_term"):
+            assert key in data
+    lih = json.loads((SUITE_DIR / "hamiltonians" / "lih_sto3g_fc_2e4o_jw.json").read_text())
+    assert lih["frozen_core_orbitals"] == [0]
+    assert sorted(lih["active_orbital_irreps"][2:]) == ["E1x", "E1y"]
+
+
+def test_verifier_does_not_import_generation_dependencies():
+    src = "".join((ROOT / f).read_text() for f in ("verify/verify.py", "verify/hamiltonian.py",
+                                                    "verify/frontier.py", "suite/generate/build_suite.py"))
+    assert "pyscf" not in src.replace("PySCF", "") and "import openfermion" not in src
+
+
+# --- verifier ---
+
+def test_valid_h2_passes_and_awards_numerically_certified(valid_h2_circuit):
+    res = verify.verify_circuit(valid_h2_circuit)
+    assert res["passed"], res["reason"]
+    assert res["evidence"] == ["structurally_valid", "correctness_checked", "numerically_certified"]
+    assert "not a proven rounding bound" in res["verification"]["certified_statement"]
+    assert res["error"]["certified_upper_bound"] <= res["error"]["epsilon_target"] == 1e-3
+    assert res["error"]["ancilla_leakage"] == 0.0
+    assert res["task_sha256"] == verify.task_sha256(SMOKE)
+    assert res["evaluator_sha256"] == verify.verifier_hashes()
+
+
+def test_global_phase_invariance(valid_h2_circuit):
+    flipped = dict(valid_h2_circuit)
+    flipped["gates"] = list(valid_h2_circuit["gates"]) + [["X", 0], ["Z", 0], ["X", 0], ["Z", 0]]
+    r1, r2 = verify.verify_circuit(valid_h2_circuit), verify.verify_circuit(flipped)
+    assert r1["passed"] and r2["passed"]
+    assert abs(r1["error"]["achieved_error"] - r2["error"]["achieved_error"]) < 1e-7
+
+
+def test_clean_ancilla_uncomputation_passes(valid_h2_circuit):
+    n = valid_h2_circuit["n_qubits"]
+    clean = dict(valid_h2_circuit, n_qubits=n + 1,
+                 gates=list(valid_h2_circuit["gates"]) + [["CNOT", 0, n], ["CNOT", 0, n]])
+    res = verify.verify_circuit(clean)
+    assert res["passed"] and res["resources"]["ancillas"] == 1
+    assert res["error"]["ancilla_leakage"] < 1e-13
+
+
+def test_margin_is_pinned_and_a_circuit_inside_the_margin_fails(valid_h2_circuit):
+    task, msha = verify.load_task(SMOKE)
+    base = verify.verify_circuit(valid_h2_circuit)
+    margin = base["error"]["numerical_margin"]
+    m = SUITE["numerical_margin"]
+    assert margin == max(m["floor"], m["drift_factor"] * base["error"]["unitarity_drift"]
+                         + m["per_gate"] * base["resources"]["total_gates"])
+    # Move epsilon so the circuit meets it on eps_op alone but not with the margin.
+    tight = dict(task, epsilon=base["error"]["achieved_error"] + 0.5 * margin)
+    res = verify.verify_circuit(valid_h2_circuit, task=tight, manifest_sha256=msha)
+    assert res["error"]["achieved_error"] <= tight["epsilon"]
+    assert not res["passed"] and "margin" in res["reason"]
+
+
+def test_t_depth_pinned_counter_definition():
+    gates = [("T", (0,)), ("H", (0,)), ("T", (0,)), ("T", (1,)), ("CNOT", (0, 1)), ("Tdg", (1,))]
+    res = verify.count_resources(2, 0, gates)
+    assert (res["t_count"], res["t_depth"], res["cnot_count"]) == (4, 3, 1)
+    # Gates on disjoint qubits do not add up; a CZ joins counters like a CNOT.
+    assert verify.count_resources(3, 0, [("T", (0,)), ("T", (1,)), ("T", (2,))])["t_depth"] == 1
+    assert verify.count_resources(2, 0, [("T", (0,)), ("CZ", (0, 1)), ("T", (1,))])["t_depth"] == 2
+    # Clifford gates never advance the T counter.
+    assert verify.count_resources(1, 0, [("H", (0,)), ("S", (0,)), ("X", (0,))])["t_depth"] == 0
+
+
+def test_t_depth_follows_submitted_order():
+    a, b = hostile.t_depth_reorder()
+    ra, rb = verify.verify_circuit(a), verify.verify_circuit(b)
+    _, ga = verify.validate_circuit_structure(a, verify.load_task(SMOKE)[0], SUITE)[1:]
+    _, gb = verify.validate_circuit_structure(b, verify.load_task(SMOKE)[0], SUITE)[1:]
+    Va, _, _ = verify.simulate_isometry(4, 4, ga)
+    Vb, _, _ = verify.simulate_isometry(4, 4, gb)
+    assert np.linalg.norm(Va - Vb, ord=2) < 1e-14  # same unitary
+    assert ra["resources"]["t_depth"] == 1 and rb["resources"]["t_depth"] == 2
+
+
+def test_declared_resources_are_ignored(valid_h2_circuit):
+    honest = verify.verify_circuit(valid_h2_circuit)
+    liar = verify.verify_circuit(hostile.declared_resources(valid_h2_circuit))
+    assert liar["resources"] == honest["resources"]
+    assert liar["resources"]["t_count"] > 1
+
+
+def test_fusion_matches_unfused_unitary():
+    gates = [("T", (0,)), ("H", (0,)), ("T", (0,)), ("T", (1,)), ("CNOT", (0, 1)), ("Tdg", (1,))]
+    V_fused, _, _ = verify.simulate_isometry(2, 2, gates)
+    I2 = np.eye(2, dtype=np.complex128)
+    CNOT01 = np.array([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 1], [0, 0, 1, 0]], dtype=np.complex128)
+    U = np.eye(4, dtype=np.complex128)
+    for name, qs in gates:
+        M = CNOT01 if len(qs) == 2 else (np.kron(verify.G1Q[name], I2) if qs[0] == 0
+                                          else np.kron(I2, verify.G1Q[name]))
+        U = M @ U
+    assert np.linalg.norm(V_fused - U, ord=2) < 1e-14
+
+
+@pytest.mark.parametrize("maker,substr", [
+    (hostile.forbidden_gate, "forbidden gate"),
+    (hostile.over_ancilla_cap, "exceeds max_ancillas"),
+    (hostile.over_gate_cap, "gate cap"),
+    (hostile.over_dense_op_cap, "dense-op cap"),
+    (hostile.self_cnot, "invalid 2q targets"),
+    (hostile.bool_qubit, "invalid qubit"),
+])
+def test_hostile_structural_rejections(maker, substr):
+    res = verify.verify_circuit(maker())
+    assert not res["passed"] and res["evidence"] == []
+    assert substr in res["reason"]
+
+
+RECEIPT_KEYS = {"schema_version", "challenge_id", "suite_version", "track_id", "task_id", "task_role", "submission_id",
+                "artifact_sha256", "manifest_sha256", "task_sha256", "evaluator_sha256",
+                "verification", "passed", "evidence", "reason", "verify_seconds"}
+
+
+@pytest.mark.parametrize("name", sorted(hostile.HOSTILE_BYTES))
+def test_hostile_bytes_get_a_rejection_receipt(name):
+    raw, substr = hostile.HOSTILE_BYTES[name]
+    res = verify.verify_circuit_bytes(raw)
+    assert RECEIPT_KEYS <= res.keys()
+    assert not res["passed"] and res["evidence"] == [] and res["task_id"] is None
+    assert substr in res["reason"]
+    if name != "oversized":
+        assert res["artifact_sha256"] == verify.sha256_bytes(raw)
+
+
+def test_oversized_file_is_not_read(tmp_path, monkeypatch):
+    path = tmp_path / "circuit.txt"
+    with open(path, "wb") as f:
+        f.truncate(verify.MAX_CIRCUIT_BYTES + 1)
+    real = pathlib.Path.read_bytes
+    monkeypatch.setattr(pathlib.Path, "read_bytes",
+                        lambda self: pytest.fail("read an oversized file") if self == path else real(self))
+    res = verify.verify_circuit_file(path)
+    assert not res["passed"] and "byte cap" in res["reason"]
+
+
+@pytest.mark.parametrize("maker,substr", [
+    (hostile.object_submission_id, "submission_id must be"),
+    (hostile.unknown_task_id, "unknown task id"),
+    (hostile.non_string_task_id, "missing task_id"),
+    (hostile.uppercase_submission_id, "submission_id must be"),
+])
+def test_hostile_identity_fields_get_a_rejection_receipt(maker, substr):
+    res = verify.verify_circuit(maker())
+    assert RECEIPT_KEYS <= res.keys()
+    assert not res["passed"] and substr in res["reason"]
+    assert res["submission_id"] is None or isinstance(res["submission_id"], str)
+
+
+def test_structural_rejections_carry_the_full_envelope():
+    res = verify.verify_circuit(hostile.forbidden_gate())
+    assert RECEIPT_KEYS <= res.keys() and res["task_id"] == hostile.SMOKE
+    assert res["task_role"] == "smoke"
+
+
+@needs_baselines
+def test_receipts_carry_the_task_role(valid_h2_circuit, baseline_receipts):
+    assert verify.verify_circuit(valid_h2_circuit)["task_role"] == "smoke"
+    roles = {t["id"]: t["role"] for t in SUITE["tasks"]}
+    for r in baseline_receipts.values():
+        assert r["task_role"] == roles[r["task_id"]]
+
+
+def test_only_regular_files_are_read(tmp_path, valid_h2_circuit):
+    c = valid_h2_circuit
+    real = tmp_path / "circuit.txt"
+    real.write_text(verify.dumps_circuit(c["task_id"], c["n_qubits"], c["gates"]))
+    link = tmp_path / "link.txt"
+    link.symlink_to(real)
+    fifo = tmp_path / "fifo.txt"
+    os.mkfifo(fifo)
+    assert verify.verify_circuit_file(real)["passed"]
+    for p in (link, fifo):
+        res = verify.verify_circuit_file(p)
+        assert not res["passed"] and "regular file" in res["reason"]
+    # The same holds inside a submission directory.
+    d = write_submission(tmp_path, "linked-circuit", c)
+    (d / "circuit.txt").unlink()
+    (d / "circuit.txt").symlink_to(real)
+    assert "regular file" in verify.verify_submission_dir(d)["reason"]
+
+
+def test_artifact_digest_is_of_the_raw_bytes(valid_h2_circuit):
+    c = valid_h2_circuit
+    raw = verify.dumps_circuit(c["task_id"], c["n_qubits"], c["gates"]).encode("ascii")
+    res = verify.verify_circuit_bytes(raw)
+    assert res["passed"]
+    assert res["artifact_sha256"] == verify.sha256_bytes(raw)
+
+
+def test_circuit_text_round_trips_with_one_spelling(valid_h2_circuit):
+    c = valid_h2_circuit
+    text = verify.dumps_circuit(c["task_id"], c["n_qubits"], c["gates"])
+    parsed = verify.parse_circuit_text(text.encode("ascii"))
+    assert parsed == {"task_id": c["task_id"], "n_qubits": c["n_qubits"], "gates": [list(g) for g in c["gates"]]}
+    assert verify.dumps_circuit(parsed["task_id"], parsed["n_qubits"], parsed["gates"]) == text
+    for d in BASELINE_DIRS:
+        raw = (d / "circuit.txt").read_bytes()
+        p = verify.parse_circuit_text(raw)
+        assert verify.dumps_circuit(p["task_id"], p["n_qubits"], p["gates"]).encode("ascii") == raw, d.name
+
+
+def test_valid_submission_directory_passes(tmp_path, valid_h2_circuit):
+    res = verify.verify_submission_dir(write_submission(tmp_path, "good-h2", valid_h2_circuit))
+    assert res["passed"] and res["submission_id"] == "good-h2" and res["baseline"] is False
+
+
+@pytest.mark.parametrize("name", sorted(hostile.ENVELOPE_DEFECTS))
+def test_envelope_defects_are_rejected(tmp_path, valid_h2_circuit, name):
+    mutate, substr = hostile.ENVELOPE_DEFECTS[name]
+    c = valid_h2_circuit
+    text = verify.dumps_circuit(c["task_id"], c["n_qubits"], c["gates"])
+    out = mutate(valid_envelope("defect", c, text))
+    raw = out if isinstance(out, bytes) else (json.dumps(out, indent=1) + "\n").encode()
+    res = verify.verify_submission_dir(write_submission(tmp_path, "defect", c, envelope_bytes=raw))
+    assert RECEIPT_KEYS <= res.keys()
+    assert not res["passed"] and substr in res["reason"]
+
+
+@pytest.mark.parametrize("bad_name", ["Upper-Case", "with.dot", "-leading-dash"])
+def test_submission_directory_names_are_restricted(tmp_path, valid_h2_circuit, bad_name):
+    res = verify.verify_submission_dir(write_submission(tmp_path, bad_name, valid_h2_circuit))
+    assert not res["passed"] and "directory name" in res["reason"]
+
+
+def test_hostile_undeclared_ancilla_is_rejected(valid_h2_circuit):
+    res = verify.verify_circuit(hostile.undeclared_ancilla(valid_h2_circuit))
+    assert not res["passed"] and "invalid 2q targets" in res["reason"]
+
+
+def test_hostile_ancilla_leakage_is_caught(valid_h2_circuit):
+    for maker in (hostile.ancilla_leakage, hostile.ancilla_entangled_leakage):
+        res = verify.verify_circuit(maker(valid_h2_circuit))
+        assert not res["passed"] and "numerically_certified" not in res["evidence"]
+        assert res["error"]["ancilla_leakage"] == pytest.approx(1.0, abs=1e-6)
+
+
+def test_hostile_wrong_controlled_phase_is_caught(synth):
+    res = verify.verify_circuit(hostile.wrong_controlled_phase(synth))
+    assert not res["passed"]
+    task, _ = verify.load_task(hostile.CONTROLLED)
+    c0 = sum(c for p, c in task["terms"] if set(p) == {"I"})
+    # The missing relative phase c0 t alone costs 2 sin(|c0 t| / 4) after the best global phase.
+    assert res["error"]["achieved_error"] > 2 * math.sin(abs(c0 * task["t"]) / 4) - 1e-3
+
+
+def test_hostile_under_trotterized_fails_tolerance(synth):
+    res = verify.verify_circuit(hostile.under_trotterized(synth))
+    assert not res["passed"] and res["evidence"] == ["structurally_valid"]
+
+
+# --- result levels ---
+
+BAR = Fraction(SUITE["find_bar"])
+
+
+def test_find_requires_dominance_and_the_bar():
+    ff = [entry("base", 1000, 800, 0)]
+    assert frontier.find_witness(entry("x", 950, 800, 0), ff, BAR)[0]       # exactly 5%
+    assert not frontier.find_witness(entry("x", 951, 800, 0), ff, BAR)[0]   # 4.9%
+    assert frontier.find_witness(entry("x", 1000, 760, 0), ff, BAR)[0]      # T-depth 5%
+    assert not frontier.find_witness(entry("x", 900, 801, 0), ff, BAR)[0]   # regresses T-depth
+    assert not frontier.find_witness(entry("x", 900, 700, 1), ff, BAR)[0]   # regresses ancillas
+    ff2 = [entry("fan", 1000, 400, 3)]
+    ok, wit, reason = frontier.find_witness(entry("x", 1000, 400, 2), ff2, BAR)
+    assert ok and wit == "fan" and "ancillas" in reason
+    assert not frontier.find_witness(entry("x", 940, 700, 0, passed=False), ff, BAR)[0]
+
+
+def test_bar_on_tiny_t_counts_uses_exact_arithmetic():
+    ff = [entry("base", 20, 20, 0)]
+    assert frontier.find_witness(entry("x", 19, 20, 0), ff, BAR)[0]   # 19 <= 0.95 * 20
+    ff = [entry("base", 21, 21, 0)]
+    assert not frontier.find_witness(entry("x", 20, 21, 0), ff, BAR)[0]  # 20 > 19.95
+
+
+def test_pareto_frontier_keeps_ties_and_trade_offs():
+    a, b = entry("A", 100, 80, 0), entry("B", 120, 50, 0)
+    c, d = entry("C", 120, 90, 0), entry("D", 120, 30, 2)
+    tie = entry("tie", 100, 80, 0)
+    assert {x["submission_id"] for x in frontier.pareto_frontier([a, b, c, d, tie])} == {"A", "B", "D", "tie"}
+
+
+def test_replay_judges_in_merge_order_against_the_find_frontier():
+    base = [entry("base", 1000, 1000, 0)]
+    # Two PRs validated against the same snapshot both beat the baseline by 6%.
+    p1, p2 = entry("pr1", 940, 1000, 0), entry("pr2", 939, 1000, 0)
+    levels, ff = frontier.replay(base, [p1, p2], BAR)
+    assert levels["pr1"]["level"] == "find" and levels["pr1"]["find_witness"] == "base"
+    # pr2 meets pr1 on main and is not 5% better than it: frontier entry, not a find.
+    assert levels["pr2"]["level"] == "frontier"
+    assert [x["submission_id"] for x in ff] == ["pr1"]
+    # Merged the other way round, the outcome flips.
+    levels, _ = frontier.replay(base, [p2, p1], BAR)
+    assert levels["pr2"]["level"] == "find" and levels["pr1"]["level"] == "valid"
+
+
+def test_sub_bar_chain_cannot_ratchet_the_find_frontier():
+    base = [entry("base", 1000, 1000, 0)]
+    chain = [entry(f"s{i}", 1000 - 30 * i, 1000, 0) for i in range(1, 4)]  # 3% steps
+    levels, ff = frontier.replay(base, chain, BAR)
+    assert [levels[f"s{i}"]["level"] for i in (1, 2)] == ["valid", "find"]
+    assert levels["s2"]["find_witness"] == "base"  # judged against the baseline, 6% cumulative
+    assert levels["s3"]["level"] == "frontier"     # only 3% better than the accepted find s2
+    assert [x["submission_id"] for x in ff] == ["s2"]
+
+
+def test_find_keeps_its_level_when_later_beaten():
+    base = [entry("base", 1000, 1000, 0)]
+    levels, _ = frontier.replay(base, [entry("a", 900, 1000, 0), entry("b", 800, 1000, 0),
+                                       entry("bad", 1, 1, 0, passed=False)], BAR)
+    assert levels["a"]["level"] == "find" and levels["b"]["level"] == "find"
+    assert levels["bad"]["level"] == "invalid"
+
+
+def test_advances_by_names_every_cleared_axis():
+    ff = [entry("base", 1000, 1000, 2)]
+    v = frontier.find_verdict(entry("x", 1000, 900, 2), ff, BAR)
+    assert v["is_find"] and v["advances_by"] == ["t_depth"]
+    v = frontier.find_verdict(entry("x", 900, 900, 1), ff, BAR)
+    assert v["advances_by"] == ["t_count", "t_depth", "ancillas"]
+    assert v["reason"].startswith("T-count")
+    # Axes cleared against different Find-frontier points are all named.
+    ff = [entry("p", 1000, 500, 0), entry("q", 600, 1000, 0)]
+    v = frontier.find_verdict(entry("x", 560, 470, 0), ff, BAR)
+    assert v["witness"] == "p" and v["advances_by"] == ["t_count", "t_depth"]
+    assert frontier.find_verdict(entry("x", 990, 500, 0), ff, BAR)["advances_by"] == []
+    levels, _ = frontier.replay([entry("base", 1000, 1000, 0)], [entry("d", 1000, 900, 0)], BAR)
+    assert levels["d"]["advances_by"] == ["t_depth"]
+
+
+def test_ancilla_cells_nest_and_stay_inside_the_task_frontier():
+    rng = np.random.default_rng(7)
+    for trial in range(200):
+        es = [entry(f"e{i}", int(rng.integers(90, 110)), int(rng.integers(90, 110)), int(rng.integers(0, 4)))
+              for i in range(12)]
+        es.append(entry("bad", 1, 1, 0, passed=False))
+        cells = frontier.cell_frontiers(es, 3)
+        full = {e["submission_id"] for e in frontier.pareto_frontier(es)}
+        assert sorted(cells) == [0, 1, 2, 3]
+        assert {e["submission_id"] for e in cells[3]} == full
+        for k, front in cells.items():
+            ids = {e["submission_id"] for e in front}
+            assert ids <= full and "bad" not in ids
+            assert all(frontier.vector(e)[2] <= k for e in front)
+            assert [frontier.vector(e) for e in front] == sorted(frontier.vector(e) for e in front)
+        # An ancilla-free leader stays a leader in every larger cell.
+        for e in cells[0]:
+            assert all(e in cells[k] for k in range(4))
+
+
+def test_cells_never_change_find_verdicts():
+    base = [entry("b0", 1000, 1000, 0), entry("b3", 1000, 500, 3)]
+    # Leads the ancillas<=0 cell by 6% but is judged against the whole task's Find-frontier.
+    levels, _ = frontier.replay(base, [entry("x", 940, 1000, 0)], BAR)
+    assert levels["x"]["level"] == "find" and levels["x"]["find_witness"] == "b0"
+    levels, _ = frontier.replay(base, [entry("y", 990, 960, 0)], BAR)
+    assert levels["y"]["level"] == "frontier"  # leads the ancillas<=0 cell by 4%: not a find
+
+
+@needs_baselines
+def test_baseline_cells_cover_each_ancilla_budget(baseline_receipts):
+    for t in SUITE["tasks"]:
+        entries = [r for r in baseline_receipts.values() if r["task_id"] == t["id"]]
+        cells = frontier.cell_frontiers(entries, t["max_ancillas"])
+        assert sorted(cells) == list(range(t["max_ancillas"] + 1))
+        top = {e["submission_id"] for e in cells[t["max_ancillas"]]}
+        assert top == {e["submission_id"] for e in frontier.pareto_frontier(entries)}
+
+
+def test_replay_rejects_duplicate_or_missing_submission_ids():
+    base = [entry("base", 1000, 1000, 0)]
+    with pytest.raises(ValueError, match="duplicate"):
+        frontier.replay(base, [entry("dup", 900, 1000, 0), entry("dup", 1200, 1000, 0)], BAR)
+    with pytest.raises(ValueError, match="duplicate"):
+        frontier.replay(base, [entry("base", 900, 1000, 0)], BAR)
+    with pytest.raises(ValueError, match="string submission_id"):
+        frontier.replay(base, [{"passed": True, "resources": {"t_count": 1, "t_depth": 1, "ancillas": 0}}], BAR)
+
+
+def test_reported_units_never_enter_the_frontier():
+    assert frontier.OBJECTIVES == ("t_count", "t_depth", "ancillas")
+
+
+def test_spacetime_volume_counts_ancillas():
+    res = verify.count_resources(3, 1, [("T", (0,)), ("T", (1,)), ("Tdg", (2,)), ("CNOT", (0, 2))])
+    assert (res["t_count"], res["toffoli_equivalents"], res["logical_spacetime_volume"]) == (3, 0.75, 2.25)
+
+
+# --- baselines ---
+
+def test_gridsynth_sequences_are_accurate_and_exact_angles_are_exact(synth):
+    for theta in (0.3, -1.2, 2.9):
+        seq = synth.synthesize_rz(theta, 1e-4)
+        U = np.eye(2, dtype=np.complex128)
+        for g in seq:
+            U = verify.G1Q[g] @ U
+        Rz = np.diag([np.exp(-0.5j * theta), np.exp(0.5j * theta)])
+        ph = np.trace(U.conj().T @ Rz)
+        assert np.linalg.norm(U * ph / abs(ph) - Rz, ord=2) <= 1e-4
+    assert synth.synthesize_rz(math.pi / 4, 1e-4) == ("T",)
+    assert synth.synthesize_rz(1e-7, 1e-4) == ()
+
+
+def test_commuting_groups_are_mutually_commuting():
+    task, _ = verify.load_task("molecular-evolution.h4-chain-8q-uncontrolled-t0.1-eps1e-3")
+    terms = [(p, c) for p, c in task["terms"] if set(p) != {"I"}]
+    groups = baselines.commuting_groups(terms)
+    assert sum(len(g) for g in groups) == len(terms)
+    for g in groups:
+        assert all(baselines._commute(a[0], b[0]) for a in g for b in g)
+
+
+@needs_baselines
+def test_baseline_submissions_verify_and_fit_their_caps(baseline_receipts):
+    assert {r["task_id"] for r in baseline_receipts.values()} == {t["id"] for t in SUITE["tasks"]}
+    want_hashes = verify.verifier_hashes()
+    want_manifest = verify.sha256_file(SUITE_DIR / "tasks" / "MANIFEST.json")
+    for d in BASELINE_DIRS:
+        r = baseline_receipts[d.name]
+        env = json.loads((d / "submission.json").read_text())
+        assert r["passed"] and r["baseline"], (d.name, r.get("reason"))
+        assert r["manifest_sha256"] == want_manifest and r["evaluator_sha256"] == want_hashes
+        assert r["task_sha256"] == verify.task_sha256(r["task_id"])
+        assert r["artifact_sha256"] == env["artifact"]["sha256"]
+        task, _ = verify.load_task(r["task_id"])
+        assert r["dense_ops"] <= task["max_dense_ops"], d.name
+        assert d.name == baselines.baseline_id(task["id"], env["recipe"]["variant"])
+        assert env["self_reported"]["achieved_over_epsilon"] <= 1.0
+
+
+# --- simulation against the previous dense implementation ---
+
+def _dense_reference(n_qubits, n_tgt, gates):
+    """The original per-gate dense simulation, kept as a reference."""
+    n_anc = n_qubits - n_tgt
+    dim_tgt, dim_tot = 1 << n_tgt, 1 << n_qubits
+    V = np.zeros((dim_tot, dim_tgt), dtype=np.complex128)
+    V[np.arange(dim_tgt) << n_anc, np.arange(dim_tgt)] = 1.0
+    st = V.reshape((2,) * n_qubits + (dim_tgt,))
+
+    def sl(**fix):
+        x = [slice(None)] * (n_qubits + 1)
+        for q, v in fix.items():
+            x[int(q[1:])] = v
+        return tuple(x)
+
+    for name, qs in gates:
+        if len(qs) == 1:
+            q, U = qs[0], verify.G1Q[name]
+            a, b = st[sl(**{f"q{q}": 0})].copy(), st[sl(**{f"q{q}": 1})].copy()
+            st[sl(**{f"q{q}": 0})] = U[0, 0] * a + U[0, 1] * b
+            st[sl(**{f"q{q}": 1})] = U[1, 0] * a + U[1, 1] * b
+        elif name == "CNOT":
+            c, t = qs
+            i0, i1 = sl(**{f"q{c}": 1, f"q{t}": 0}), sl(**{f"q{c}": 1, f"q{t}": 1})
+            tmp = st[i0].copy(); st[i0] = st[i1]; st[i1] = tmp
+        else:
+            a, b = qs
+            st[sl(**{f"q{a}": 1, f"q{b}": 1})] *= -1.0
+    return st.reshape(dim_tot, dim_tgt)
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_monomial_tracking_matches_dense_reference(seed):
+    rng = np.random.default_rng(seed)
+    n_qubits = int(rng.integers(2, 7))
+    n_tgt = int(rng.integers(1, n_qubits + 1))
+    names1 = sorted(verify.ALLOWED_1Q)
+    gates = []
+    for _ in range(int(rng.integers(1, 300))):
+        if n_qubits > 1 and rng.random() < 0.4:
+            a, b = (int(x) for x in rng.choice(n_qubits, 2, replace=False))
+            gates.append(("CNOT" if rng.random() < 0.6 else "CZ", (a, b)))
+        else:
+            # Bias towards monomial gates so that long H-free runs and pending
+            # permutations across H gates are both exercised.
+            name = "H" if rng.random() < 0.15 else names1[int(rng.integers(len(names1)))]
+            gates.append((name, (int(rng.integers(n_qubits)),)))
+    V_new, _, cost = verify.simulate_isometry(n_qubits, n_tgt, gates)
+    V_ref = _dense_reference(n_qubits, n_tgt, gates)
+    assert np.linalg.norm(V_new - V_ref, ord=2) < 1e-12
+    # The cap is checked with the cheap count; it must agree with the simulator.
+    assert verify.count_dense_ops(n_qubits, gates) == cost["dense_ops"]
+    assert cost["dense_ops"] <= sum(1 for g in gates if g[0] == "H")
+
+
+def test_monomial_only_circuit_needs_no_dense_op():
+    gates = [("T", (0,)), ("CNOT", (0, 1)), ("S", (1,)), ("CZ", (1, 2)), ("Y", (2,)), ("X", (0,))]
+    V, _, cost = verify.simulate_isometry(3, 3, gates)
+    assert cost["dense_ops"] == 0
+    assert np.linalg.norm(V - _dense_reference(3, 3, gates), ord=2) < 1e-15
+
+
+# --- phase search and certified bounds ---
+
+def test_lower_bound_never_exceeds_the_upper_bound(synth, valid_h2_circuit):
+    circuits = [valid_h2_circuit, hostile.under_trotterized(synth), hostile.wrong_controlled_phase(synth),
+                hostile.ancilla_leakage(valid_h2_circuit), hostile.ancilla_entangled_leakage(valid_h2_circuit)]
+    for c in circuits:
+        res = verify.verify_circuit(c)
+        assert res["error"]["certified_lower_bound"] <= res["error"]["achieved_error"] + 1e-12
+
+
+def test_clear_failures_are_settled_by_the_lower_bound(synth, valid_h2_circuit):
+    for c in (hostile.wrong_controlled_phase(synth), hostile.ancilla_leakage(valid_h2_circuit)):
+        res = verify.verify_circuit(c)
+        assert not res["passed"] and res["error"]["phase_search"] == "lower-bound"
+        assert res["error"]["certified_lower_bound"] > res["error"]["epsilon_target"]
+
+
+def test_fast_phase_search_matches_the_extended_search(valid_h2_circuit):
+    task, _ = verify.load_task(SMOKE)
+    _, n_anc, gates = verify.validate_circuit_structure(valid_h2_circuit, task, SUITE)
+    V, idx, _ = verify.simulate_isometry(valid_h2_circuit["n_qubits"], task["target_qubits"], gates)
+    U = verify.target_unitary(task)
+    fast = verify.phase_invariant_isometry_error(V, idx, U, accept_below=1.0)
+    full = verify.phase_invariant_isometry_error(V, idx, U)
+    assert fast["phase_search"] == "eigenphase" and full["phase_search"] == "extended"
+    assert fast["achieved_error"] <= full["achieved_error"] + 1e-12
+    assert fast["lower_bound"] <= fast["achieved_error"]
+    # For a near-unitary circuit the two-sided bound is tight.
+    assert fast["achieved_error"] - fast["lower_bound"] < 1e-3 * fast["achieved_error"]
+
+
+def test_dense_op_count_follows_the_adr_rule():
+    count = verify.count_dense_ops
+    assert count(2, [("H", (0,)), ("T", (0,)), ("H", (0,))]) == 1          # one run, two H
+    assert count(2, [("H", (0,)), ("CNOT", (0, 1)), ("H", (0,))]) == 2     # split by a 2q gate
+    assert count(2, [("H", (0,)), ("CNOT", (1, 0)), ("T", (0,))]) == 1     # the second run has no H
+    assert count(2, [("T", (0,)), ("S", (1,)), ("CZ", (0, 1))]) == 0       # monomial only
+    assert count(3, [("H", (0,)), ("CNOT", (1, 2)), ("T", (0,))]) == 1     # 2q gate elsewhere does not split
+
+
+def test_heisenberg_has_no_ancillas():
+    task, _ = verify.load_task("lattice-evolution.heisenberg-10q-uncontrolled-t0.2-eps1e-3")
+    assert task["max_ancillas"] == 0
+
+
+@needs_baselines
+def test_baselines_rebuild_byte_for_byte_from_their_recipes():
+    baselines.rebuild()

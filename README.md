@@ -1,7 +1,67 @@
 # Synthesis Challenge
 
-Find cheaper fault-tolerant circuits for Hamiltonian evolution. Submissions are Clifford+T circuits for e^{−iHt}, checked by a static verifier to ε = 10⁻³ and ranked on T-count, T-depth and ancillas, task by task.
+Find cheaper fault-tolerant circuits for Hamiltonian evolution. A submission is a Clifford+T circuit for e^{−iHt}, or its controlled version, for a pinned Hamiltonian. A static verifier checks it to ε = 10⁻³, and each task ranks circuits on an exact Pareto frontier of T-count, T-depth and ancillas.
 
-This repository is being set up. Results are draft until the v0.1 suite is frozen.
+This README states the rules; the verifier in `verify/` is their binding implementation. Results are **draft** until the v0.1 suite is frozen.
+
+## Tasks
+
+Two tracks group the tasks. Tracks are never ranked or summed; each task has its own frontier.
+
+| Track | Task | Target qubits | Ancilla cap | t | Role |
+| --- | --- | ---: | ---: | ---: | --- |
+| `molecular-evolution` | H₂ STO-3G, Jordan–Wigner | 4 | 2 | 1 | smoke test, not ranked |
+| `molecular-evolution` | linear H₄ chain, STO-3G | 8 | 4 | 0.1 | scored |
+| `molecular-evolution` | LiH (2e, 4o), controlled | 8 + 1 | 3 | 0.1 | scored |
+| `lattice-evolution` | Fermi–Hubbard 2×2 plaquette | 8 | 4 | 0.25 | scored |
+| `lattice-evolution` | Fermi–Hubbard 1×4 chain, controlled | 8 + 1 | 3 | 0.25 | scored |
+| `lattice-evolution` | Heisenberg XXX chain with transverse field | 10 | 0 | 0.2 | scored |
+
+The task files are under [`suite/tasks/`](suite/tasks/), pinned by SHA-256 in `suite/tasks/MANIFEST.json`.
+
+## What counts
+
+- **Valid:** the circuit uses only {H, S, Sdg, X, Y, Z, T, Tdg, CNOT, CZ}, stays within the task's qubit, gate and dense-op caps, and its phase-invariant clean-ancilla isometry error plus a pinned numerical margin is at most 10⁻³.
+- **Frontier:** no other entry on the task is at least as good on all of T-count, T-depth and ancillas and better on one.
+- **Find:** it dominates a point of the Find-frontier (the baselines plus earlier finds) and cuts T-count or T-depth by at least 5% against it, or uses fewer ancillas. Finds are settled on `main` in merge order.
+
+## A submission
+
+One directory per entry, `submissions/<id>/`, with `<id>` in lowercase `[a-z0-9-]`:
+
+- `circuit.txt`: the circuit, one gate per line.
+
+  ```text
+  synthesis-circuit 1
+  task molecular-evolution.h2-4q-uncontrolled-t1-eps1e-3
+  qubits 4
+  H 0
+  CNOT 0 1
+  T 1
+  ```
+
+  The grammar is strict: ASCII with LF line endings, one space between fields, no blank lines or comments. Each circuit therefore has one valid spelling, and its SHA-256 is its fingerprint.
+- `submission.json`: the common envelope, with your GitHub handle in `authors`, the task, the method and the SHA-256 of `circuit.txt`.
+
+The 14 baselines under `submissions/baseline-*` are examples of both files. They are second-order Trotter with gridsynth rotations, tuned against the verifier.
+
+## Check a circuit locally
+
+```sh
+uv sync --frozen --group dev
+uv run --frozen python verify/verify.py submissions/baseline-h2-4q-term-ordered/
+uv run --frozen pytest -q
+```
+
+## Layout
+
+| Path | Holds |
+| --- | --- |
+| `suite/` | `suite.json`, the committed Hamiltonians, the task files and their generators |
+| `verify/` | the trusted verifier, the frontier and result levels |
+| `baselines/` | the script that tunes and rebuilds the baselines |
+| `submissions/` | every entry, baselines included |
+| `calibration/` | the cap calibration script |
+| `tests/` | verifier, hostile-input, frontier and baseline tests |
 
 Licensed under the [Apache License 2.0](LICENSE).

@@ -1,0 +1,514 @@
+"""Pinned Clifford+T baselines for the Synthesis Challenge.
+
+Second-order (symmetric) Trotter with Ross-Selinger rotation synthesis
+(gridsynth, via pygridsynth), in three variants:
+
+  trotter2-gridsynth          term-ordered: terms in task-file order
+  trotter2-gridsynth-grouped  commuting-group: terms partitioned greedily into
+                              mutually commuting groups, groups in a fixed order,
+                              and each group scheduled as qubit-disjoint layers
+                              with balanced CNOT trees (lower T-depth)
+  trotter2-gridsynth-fanout   controlled tasks only: the grouped variant with the
+                              control fanned out onto clean ancillas so that
+                              controlled gadgets in one layer run in parallel,
+                              then uncomputed back to |0>
+
+Each variant is tuned against the pinned verifier: for every Trotter step count
+it finds, by bisection on a fixed grid, the loosest global per-rotation
+precision that still gives eps_op + margin <= eps, and keeps the passing
+(steps, precision) with the lowest T-count. Setting precision from an analytic
+bound instead (eps / N per rotation) would leave most of the error budget
+unused, and re-tuning the baseline's own precision would then be a find.
+
+Each tuned baseline is written as an ordinary submission,
+submissions/baseline-<task>-<variant>/, with circuit.txt and a submission.json
+that sets "baseline": true and records the recipe (variant, Trotter steps,
+rotation precision, pygridsynth version), the achieved eps_op / eps and the
+fraction of Hamiltonian terms whose rotations all synthesize to the identity.
+The circuit is committed like any submission; --rebuild checks
+that the recipe still reproduces it byte for byte.
+
+    python baselines/baselines.py [--task TASK_ID] [--variant NAME]   # tune and write
+    python baselines/baselines.py --rebuild [SUBMISSION_ID ...]       # rebuild and compare
+"""
+
+import argparse
+import json
+import math
+import pathlib
+import time
+from importlib.metadata import version
+
+import sys
+
+import mpmath
+
+HERE = pathlib.Path(__file__).parent.resolve()
+ROOT = HERE.parent
+sys.path.insert(0, str(ROOT / "verify"))
+import verify  # noqa: E402
+
+SUBMISSIONS = ROOT / "submissions"
+BASELINE_AUTHOR = "@mathysrennela"
+VARIANT_SLUG = {"trotter2-gridsynth": "term-ordered", "trotter2-gridsynth-grouped": "commuting-groups",
+                "trotter2-gridsynth-fanout": "ancilla-fanout"}
+VARIANT_TAG = {"trotter2-gridsynth": "trotter-product", "trotter2-gridsynth-grouped": "commuting-groups",
+               "trotter2-gridsynth-fanout": "trotter-product"}
+
+INV_1Q = {"H": "H", "X": "X", "Y": "Y", "Z": "Z", "S": "Sdg", "Sdg": "S", "T": "Tdg", "Tdg": "T"}
+
+# Global per-rotation precision grid, loosest first: 4 points per decade. The
+# bisection on this grid is followed by REFINE_STEPS of log-space bisection
+# between the loosest passing grid point and its failing neighbour, so the
+# tuned precision is within about 0.2% of the loosest passing value. One grid
+# step is worth about 5% of T-count, the size of the find bar, so the grid
+# alone would leave re-tuning headroom.
+PRECISION_GRID = tuple(10.0 ** (-k / 4.0) for k in range(8, 37))  # 1e-2 .. 1e-9
+REFINE_STEPS = 7
+MAX_STEPS = 24
+VARIANTS = ("trotter2-gridsynth", "trotter2-gridsynth-grouped", "trotter2-gridsynth-fanout")
+
+
+def simplify_1q(seq):
+    """Exact local Clifford+T peephole cancellation on a single qubit."""
+    out = []
+    for g in seq:
+        out.append(g)
+        while len(out) >= 2:
+            a, b = out[-2], out[-1]
+            if INV_1Q.get(a) == b:
+                out.pop(); out.pop()
+            elif a == b and a in ("T", "Tdg"):
+                out.pop(); out[-1] = "S" if a == "T" else "Sdg"
+            elif a == b and a in ("S", "Sdg"):
+                out.pop(); out[-1] = "Z"
+            elif (a, b) in (("S", "Z"), ("Z", "S")):
+                out.pop(); out[-1] = "Sdg"
+            elif (a, b) in (("Sdg", "Z"), ("Z", "Sdg")):
+                out.pop(); out[-1] = "S"
+            else:
+                break
+    return tuple(out)
+
+
+class GridSynth:
+    """Rz(theta) = diag(e^{-i theta/2}, e^{i theta/2}) -> Clifford+T, up to global phase.
+
+    Wraps pygridsynth (Ross-Selinger). Returns gate names in time order. Angles
+    that are exact multiples of pi/4 use the exact table.
+    """
+
+    EXACT = {0: (), 1: ("T",), 2: ("S",), 3: ("S", "T"), 4: ("Z",), 5: ("Z", "T"), 6: ("Sdg",), 7: ("Tdg",)}
+
+    def __init__(self):
+        self._cache = {}
+        self.calls = 0
+
+    def synthesize_rz(self, theta: float, precision: float):
+        th = (theta + math.pi) % (2.0 * math.pi) - math.pi
+        key = (round(th, 13), precision)
+        if key in self._cache:
+            return self._cache[key]
+        k = round(th / (math.pi / 4.0))
+        if abs(th - k * math.pi / 4.0) < 1e-13:
+            seq = self.EXACT[k % 8]
+        else:
+            from pygridsynth.gridsynth import gridsynth_gates
+            self.calls += 1
+            word = gridsynth_gates(theta=mpmath.mpf(th), epsilon=mpmath.mpf(precision))
+            # The word is an operator product, leftmost gate applied last; W is a
+            # global phase and is dropped.
+            seq = simplify_1q(tuple(c for c in reversed(word) if c != "W"))
+        self._cache[key] = seq
+        return seq
+
+
+# --- Pauli-gadget compilation ---
+
+def _basis_in(pauli: str, q: int):
+    if pauli == "X":
+        return [["H", q]]
+    if pauli == "Y":
+        return [["Sdg", q], ["H", q]]
+    return []
+
+
+def _basis_out(pauli: str, q: int):
+    if pauli == "X":
+        return [["H", q]]
+    if pauli == "Y":
+        return [["H", q], ["S", q]]
+    return []
+
+
+def pauli_gadget(pstr: str, angle: float, synth, precision: float, *, offset: int = 0,
+                 controlled: bool = False, ctrl_qubit: int = 0, balanced_tree: bool = False,
+                 stats=None):
+    """Compile exp(-i angle/2 P), or its controlled version on `ctrl_qubit`.
+
+    `offset` shifts system qubit i to circuit qubit i + offset. `stats`, if
+    given, counts rotations and identity rotations, and records in
+    stats["terms_with_gates"] each Pauli string with a non-empty rotation.
+    """
+    support = [(i + offset, ch) for i, ch in enumerate(pstr) if ch != "I"]
+
+    def rz(theta, q):
+        seq = synth.synthesize_rz(theta, precision)
+        if stats is not None:
+            stats["rotations"] += 1
+            stats["identity_rotations"] += int(len(seq) == 0)
+            if seq:
+                stats["terms_with_gates"].add(pstr)
+        return [[g, q] for g in seq]
+
+    if not support:
+        return rz(angle, ctrl_qubit) if controlled and abs(angle) > 1e-15 else []
+
+    gates = []
+    for q, ch in support:
+        gates.extend(_basis_in(ch, q))
+    qs = [q for q, _ in support]
+    cnots = []
+    if balanced_tree and len(qs) >= 3:
+        active = list(qs)
+        while len(active) > 1:
+            nxt = []
+            for i in range(0, len(active) - 1, 2):
+                cnots.append(["CNOT", active[i], active[i + 1]])
+                nxt.append(active[i + 1])
+            if len(active) % 2 == 1:
+                nxt.append(active[-1])
+            active = nxt
+        pivot = active[0]
+    else:
+        for i in range(len(qs) - 1):
+            cnots.append(["CNOT", qs[i], qs[i + 1]])
+        pivot = qs[-1]
+    gates.extend(cnots)
+    if not controlled:
+        gates.extend(rz(angle, pivot))
+    else:
+        gates.extend(rz(0.5 * angle, pivot))
+        gates.append(["CNOT", ctrl_qubit, pivot])
+        gates.extend(rz(-0.5 * angle, pivot))
+        gates.append(["CNOT", ctrl_qubit, pivot])
+    gates.extend(reversed(cnots))
+    for q, ch in support:
+        gates.extend(_basis_out(ch, q))
+    return gates
+
+
+def peephole_circuit(n_qubits: int, gates):
+    """Cancel adjacent identical 2q gates and simplify 1q Clifford+T runs."""
+    changed = True
+    cur = list(gates)
+    while changed:
+        changed = False
+        out = []
+        buf = [[] for _ in range(n_qubits)]
+        last = [None] * n_qubits  # index in `out` of the last gate on each qubit
+
+        def flush(q):
+            nonlocal changed
+            if buf[q]:
+                raw = tuple(buf[q])
+                simp = simplify_1q(raw)
+                if len(simp) < len(raw):
+                    changed = True
+                for g in simp:
+                    out.append([g, q])
+                    last[q] = len(out) - 1
+                buf[q].clear()
+
+        for g in cur:
+            if len(g) == 2:
+                buf[g[1]].append(g[0])
+                continue
+            q0, q1 = g[1], g[2]
+            flush(q0); flush(q1)
+            i0 = last[q0]
+            if i0 is not None and i0 == last[q1] and out[i0] == g:
+                # Nothing touched q0 or q1 since the same gate: CNOT and CZ are self-inverse.
+                out[i0] = None
+                changed = True
+                last[q0] = last[q1] = None  # unknown; stay conservative until the next pass
+            else:
+                out.append(g)
+                last[q0] = last[q1] = len(out) - 1
+        for q in range(n_qubits):
+            flush(q)
+        cur = [x for x in out if x is not None]
+    return cur
+
+
+def _commute(p1: str, p2: str) -> bool:
+    return sum(1 for a, b in zip(p1, p2) if a != "I" and b != "I" and a != b) % 2 == 0
+
+
+def _disjoint(p1: str, p2: str) -> bool:
+    return all(a == "I" or b == "I" for a, b in zip(p1, p2))
+
+
+def commuting_groups(terms):
+    """Greedy partition, in task-file order, into mutually commuting groups."""
+    groups = []
+    for term in terms:
+        for g in groups:
+            if all(_commute(term[0], o[0]) for o in g):
+                g.append(term)
+                break
+        else:
+            groups.append([term])
+    return groups
+
+
+def disjoint_layers(terms):
+    """Partition terms into layers of mutually qubit-disjoint terms."""
+    remaining, layers = list(terms), []
+    while remaining:
+        layer, nxt = [], []
+        for term in remaining:
+            (layer if all(_disjoint(term[0], o[0]) for o in layer) else nxt).append(term)
+        layers.append(layer)
+        remaining = nxt
+    return layers
+
+
+def build_trotter_circuit(task: dict, synth, *, steps: int, precision: float, variant: str,
+                          submission_id: str = "baseline", stats=None):
+    """Second-order Trotter circuit for one baseline variant."""
+    terms = [(p, float(c)) for p, c in task["terms"]]
+    id_coeff = sum(c for p, c in terms if set(p) == {"I"})
+    non_id = [(p, c) for p, c in terms if set(p) != {"I"}]
+    controlled = task["controlled"]
+    offset = 1 if controlled else 0
+    n_tgt = task["target_qubits"]
+    fanout = min(3, task["max_ancillas"]) if variant == "trotter2-gridsynth-fanout" else 0
+    n_qubits = n_tgt + fanout
+    grouped = variant != "trotter2-gridsynth"
+    gates = []
+    kw = dict(offset=offset, controlled=controlled, balanced_tree=grouped, stats=stats)
+
+    # Identity term: on a controlled task it is a relative phase on the control,
+    # ctrl-e^{-i c t} = Rz(-c t) up to global phase. Uncontrolled, it is global.
+    if controlled and abs(id_coeff) > 0:
+        gates.extend(pauli_gadget("I" * task["system_qubits"], -id_coeff * task["t"], synth,
+                                  precision, **kw))
+
+    ctrl_pool = [0] + list(range(n_tgt, n_qubits))
+    gates.extend(["CNOT", 0, a] for a in range(n_tgt, n_qubits))
+
+    dt = float(task["t"]) / steps
+    if grouped:
+        blocks = [layer for g in commuting_groups(non_id) for layer in disjoint_layers(g)]
+        half = [(layer, dt) for layer in blocks]
+        sweep = half + [(layer, dt) for layer in reversed(blocks)]
+        for _ in range(steps):
+            for layer, mult in sweep:
+                for k, (p, c) in enumerate(layer):
+                    gates.extend(pauli_gadget(p, c * mult, synth, precision,
+                                              ctrl_qubit=ctrl_pool[k % len(ctrl_pool)], **kw))
+    else:
+        seq = []
+        for _ in range(steps):
+            seq.extend((p, c * dt) for p, c in non_id)
+            seq.extend((p, c * dt) for p, c in reversed(non_id))
+        merged = []
+        for p, ang in seq:  # merge the adjacent halves at step boundaries
+            if merged and merged[-1][0] == p:
+                merged[-1] = (p, merged[-1][1] + ang)
+            else:
+                merged.append((p, ang))
+        for p, ang in merged:
+            gates.extend(pauli_gadget(p, ang, synth, precision, ctrl_qubit=0, **kw))
+
+    gates.extend(["CNOT", 0, a] for a in reversed(range(n_tgt, n_qubits)))
+    gates = peephole_circuit(n_qubits, gates)
+    return {"submission_id": submission_id, "task_id": task["id"], "n_qubits": n_qubits, "gates": gates}
+
+
+def _attempt(task, U_tgt, msha, synth, variant, steps, precision):
+    stats = {"rotations": 0, "identity_rotations": 0, "terms_with_gates": set()}
+    circ = build_trotter_circuit(task, synth, steps=steps, precision=precision, variant=variant,
+                                 submission_id=variant, stats=stats)
+    if len(circ["gates"]) > task["max_gates"]:
+        return circ, None, stats
+    return circ, verify.verify_circuit(circ, task=task, U_tgt=U_tgt, manifest_sha256=msha), stats
+
+
+def _identity_fraction(task, stats):
+    """Fraction of non-identity Hamiltonian terms whose every rotation is the identity."""
+    non_id = {p for p, _ in task["terms"] if set(p) != {"I"}}
+    return len(non_id - stats["terms_with_gates"]) / len(non_id) if non_id else 0.0
+
+
+def tune(task, U_tgt, msha, synth, variant, log=print):
+    """Lowest-T-count passing (steps, loosest precision) for one variant."""
+    best = None
+    worse_in_a_row = 0
+    for steps in range(1, MAX_STEPS + 1):
+        lo, hi, found = 0, len(PRECISION_GRID) - 1, None
+        # Bisection for the loosest passing precision (assumes pass is monotone in
+        # precision on the grid; checked below by confirming the neighbour fails).
+        while lo <= hi:
+            mid = (lo + hi) // 2
+            circ, res, stats = _attempt(task, U_tgt, msha, synth, variant, steps, PRECISION_GRID[mid])
+            if res is not None and res["passed"]:
+                found = (mid, circ, res, stats)
+                hi = mid - 1
+            else:
+                lo = mid + 1
+        if found is None:
+            log(f"    steps={steps:2d}: no passing precision on the grid")
+            continue
+        mid, circ, res, stats = found
+        precision = PRECISION_GRID[mid]
+        if mid > 0:
+            lo_ok, hi_bad = math.log10(PRECISION_GRID[mid]), math.log10(PRECISION_GRID[mid - 1])
+            for _ in range(REFINE_STEPS):
+                trial = 0.5 * (lo_ok + hi_bad)
+                c2, r2, s2 = _attempt(task, U_tgt, msha, synth, variant, steps, 10.0 ** trial)
+                if r2 is not None and r2["passed"]:
+                    lo_ok, circ, res, stats, precision = trial, c2, r2, s2, 10.0 ** trial
+                else:
+                    hi_bad = trial
+        t = res["resources"]["t_count"]
+        log(f"    steps={steps:2d}: precision={precision:.3e} T={t} "
+            f"eps_op/eps={res['error']['achieved_error'] / task['epsilon']:.3f}")
+        if best is None or t < best[1]["resources"]["t_count"]:
+            best = (circ, res, steps, precision, stats)
+            worse_in_a_row = 0
+        else:
+            worse_in_a_row += 1
+            if worse_in_a_row >= 2:
+                break
+    return best
+
+
+def task_slug(task_id: str) -> str:
+    """molecular-evolution.lih-8q-controlled-t0.1-eps1e-3 -> lih-8q."""
+    name = task_id.split(".", 1)[1]
+    for marker in ("-uncontrolled-", "-controlled-"):
+        if marker in name:
+            return name.split(marker)[0]
+    raise ValueError(f"cannot shorten task id {task_id!r}")
+
+
+def baseline_id(task_id: str, variant: str) -> str:
+    return f"baseline-{task_slug(task_id)}-{VARIANT_SLUG[variant]}"
+
+
+def envelope(task, suite, sid, variant, circuit_text, params, *, source_repository, source_revision):
+    return {
+        "schema_version": "0.1.0",
+        "challenge_id": verify.CHALLENGE_ID,
+        "challenge_version": suite["version"],
+        "track_id": task["track"],
+        "task_ids": [f"{task['id']}@{suite['version']}"],
+        "submission_id": sid,
+        "authors": [BASELINE_AUTHOR],
+        "baseline": True,
+        "method": {"name": "second-order Trotter + gridsynth (Ross-Selinger)", "tags": [VARIANT_TAG[variant]]},
+        "recipe": {"script": "baselines/baselines.py", "variant": variant, "steps": params["steps"],
+                   "rotation_precision": params["rotation_precision"], "pygridsynth": params["pygridsynth"]},
+        "self_reported": {k: params[k] for k in ("rotations", "identity_rotations", "identity_term_fraction",
+                                                 "achieved_over_epsilon", "tuning_seconds") if k in params},
+        "artifact": {"kind": "synthesis-circuit", "path": verify.CIRCUIT_FILE,
+                     "sha256": verify.sha256_bytes(circuit_text.encode("ascii"))},
+        "provenance": {"source_repository": source_repository, "source_revision": source_revision},
+    }
+
+
+def write_submission(task, suite, variant, circ, params, *, source_repository, source_revision):
+    sid = baseline_id(task["id"], variant)
+    text = verify.dumps_circuit(task["id"], circ["n_qubits"], circ["gates"])
+    out = SUBMISSIONS / sid
+    out.mkdir(parents=True, exist_ok=True)
+    (out / verify.CIRCUIT_FILE).write_text(text)
+    env = envelope(task, suite, sid, variant, text, params,
+                   source_repository=source_repository, source_revision=source_revision)
+    (out / verify.ENVELOPE_FILE).write_text(json.dumps(env, indent=1, ensure_ascii=False) + "\n")
+    return out
+
+
+def run(task_ids=None, variants=None, source_revision="unrecorded"):
+    suite = verify.load_suite()
+    synth = GridSynth()
+    for tmeta in suite["tasks"]:
+        tid = tmeta["id"]
+        if task_ids and tid not in task_ids:
+            continue
+        task, msha = verify.load_task(tid)
+        U_tgt = verify.target_unitary(task)
+        kinds = [v for v in VARIANTS if v != "trotter2-gridsynth-fanout" or
+                 (task["controlled"] and task["max_ancillas"] > 0)]
+        if variants:
+            kinds = [k for k in kinds if k in variants]
+        print(f"\n=== {tid} ===", flush=True)
+        for kind in kinds:
+            t0 = time.perf_counter()
+            print(f"  {kind}", flush=True)
+            best = tune(task, U_tgt, msha, synth, kind, log=lambda m: print(m, flush=True))
+            if best is None:
+                print(f"  {kind}: no passing configuration within {MAX_STEPS} steps and the gate cap")
+                continue
+            circ, res, steps, precision, stats = best
+            params = {"steps": steps, "rotation_precision": precision, "pygridsynth": version("pygridsynth"),
+                      "achieved_over_epsilon": res["error"]["achieved_error"] / task["epsilon"],
+                      "rotations": stats["rotations"], "identity_rotations": stats["identity_rotations"],
+                      "identity_term_fraction": _identity_fraction(task, stats),
+                      "tuning_seconds": round(time.perf_counter() - t0, 1)}
+            out = write_submission(task, suite, kind, circ, params,
+                                   source_repository="https://github.com/unitaryfoundation/synthesis-challenge",
+                                   source_revision=source_revision)
+            r = res["resources"]
+            print(f"  -> {out.name}: steps={steps} precision={precision:.2e} T={r['t_count']} "
+                  f"T-depth={r['t_depth']} anc={r['ancillas']} gates={r['total_gates']} "
+                  f"eps_op/eps={params['achieved_over_epsilon']:.3f}", flush=True)
+
+
+def baseline_dirs():
+    for d in sorted(SUBMISSIONS.glob("*/")):
+        env_path = d / verify.ENVELOPE_FILE
+        if env_path.is_file() and json.loads(env_path.read_text()).get("baseline") is True:
+            yield d
+
+
+def rebuild(ids=None):
+    """Rebuild each baseline circuit from its recorded recipe and compare it byte for byte."""
+    synth = GridSynth()
+    bad = []
+    for d in baseline_dirs():
+        if ids and d.name not in ids:
+            continue
+        env = json.loads((d / verify.ENVELOPE_FILE).read_text())
+        rec = env["recipe"]
+        task, _ = verify.load_task(env["task_ids"][0].split("@")[0])
+        circ = build_trotter_circuit(task, synth, steps=rec["steps"], precision=rec["rotation_precision"],
+                                     variant=rec["variant"])
+        text = verify.dumps_circuit(task["id"], circ["n_qubits"], circ["gates"])
+        same = text.encode("ascii") == (d / verify.CIRCUIT_FILE).read_bytes()
+        print(f"{d.name}: {'reproduced' if same else 'DIFFERS'}", flush=True)
+        if not same:
+            bad.append(d.name)
+    if bad:
+        raise SystemExit(f"{len(bad)} baseline(s) no longer reproduce from their recipe: {', '.join(bad)}")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--task", action="append", help="task id (repeatable); default all")
+    ap.add_argument("--variant", action="append", choices=VARIANTS)
+    ap.add_argument("--source-revision", default="unrecorded",
+                    help="commit of this repository the tuning ran at, recorded in each submission.json")
+    ap.add_argument("--rebuild", nargs="*", metavar="SUBMISSION_ID",
+                    help="rebuild baselines from their recipes and compare; default all")
+    args = ap.parse_args()
+    if args.rebuild is not None:
+        rebuild(args.rebuild)
+    else:
+        run(args.task, args.variant, args.source_revision)
+
+
+if __name__ == "__main__":
+    main()
