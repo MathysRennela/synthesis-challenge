@@ -2,6 +2,8 @@
 
 Find cheaper fault-tolerant circuits for Hamiltonian evolution. A submission is a Clifford+T circuit for e^{−iHt}, or its controlled version, for a pinned Hamiltonian. A static verifier checks it to ε = 10⁻³, and each task ranks circuits on an exact Pareto frontier of T-count, T-depth and ancillas.
 
+**[The board](https://unitaryfoundation.github.io/synthesis-challenge/)** · **[Submit a circuit](SUBMIT.md)** · **[Guide for AI agents](AGENTS.md)** · [Contributing](CONTRIBUTING.md) · [Tracks](TRACKS.md)
+
 This README states the rules; the verifier in `verify/` is their binding implementation. Results are **draft** until the v0.1 suite is frozen.
 
 ## Tasks
@@ -72,17 +74,22 @@ A submission pull request adds exactly one new `submissions/<id>/` directory and
 - prose: the PR body and notes cite only paths a reader can open, and no line the PR adds, and no commit message, names an organisation repository that isn't listed as public (by `unitaryfoundation/<name>`, a `<name>#<number>` reference, or a few known private names checked by hash). A bare name outside those forms is the contributor's responsibility;
 - validator integrity: every trusted file matches `verify/validator_manifest.json`.
 
-It then verifies each added submission with the base branch's verifier and suite. Every path except `submissions/` needs a code owner's review. A change to a trusted path (`verify/`, `suite/`, `.github/`, `pyproject.toml`, `uv.lock`, `conftest.py`) also re-pins the manifest (`python3 verify/check_validator_integrity.py --update`) in the same pull request: the manifest check is a review signal that shows exactly which trusted files changed, and code-owner review of that diff is what accepts it. A planned check that goes missing from `main` fails every pull request rather than being skipped.
+It then verifies each added submission with the base branch's verifier and suite. Every path except `submissions/` needs a code owner's review. A change to a trusted path (`verify/`, `site/`, `suite/`, `.github/`, `pyproject.toml`, `uv.lock`, `conftest.py`) also re-pins the manifest (`python3 verify/check_validator_integrity.py --update`) in the same pull request: the manifest check is a review signal that shows exactly which trusted files changed, and code-owner review of that diff is what accepts it. A planned check that goes missing from `main` fails every pull request rather than being skipped.
 
 ## Layout
 
 | Path | Holds |
 | --- | --- |
 | `suite/` | `suite.json`, the committed Hamiltonians, the task files and their generators |
-| `verify/` | the trusted verifier, the frontier and result levels |
+| `verify/` | the trusted verifier, the frontier and result levels, and the pull-request checks |
+| `site/` | the trusted board builder, deployed to GitHub Pages by `.github/workflows/site.yml` |
 | `baselines/` | the script that tunes and rebuilds the baselines |
 | `submissions/` | every entry, baselines included |
 | `calibration/` | the cap calibration script |
-| `tests/` | verifier, hostile-input, frontier and baseline tests |
+| `tests/` | verifier, hostile-input, frontier, check, baseline and site tests |
+
+## Citing
+
+Cite the challenge as [`CITATION.cff`](CITATION.cff) gives, and name the commit or date you read the board at, since the board changes with every merged pull request. Cite an entry by its `submissions/<id>/` path.
 
 Licensed under the [Apache License 2.0](LICENSE).

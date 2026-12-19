@@ -756,6 +756,13 @@ def check_envelope(env: dict, sub_id: str, circuit: dict, artifact_sha256: str, 
     want_task = f"{circuit['task_id']}@{suite['version']}"
     if env.get("task_ids") != [want_task]:
         return f"task_ids must be [{want_task!r}], the task this circuit names at this suite version"
+    method = env.get("method")
+    vocab = suite.get("method_tags", {})
+    if not isinstance(method, dict) or not isinstance(method.get("name"), str) or not method["name"].strip():
+        return "method must be an object with a non-empty name"
+    tags = method.get("tags", [])
+    if not isinstance(tags, list) or not all(isinstance(x, str) and x in vocab for x in tags):
+        return f"method.tags must be a list of tags from method_tags in suite.json: {sorted(vocab)}"
     art = env.get("artifact")
     if not isinstance(art, dict) or art.get("path") != CIRCUIT_FILE or art.get("kind") != "synthesis-circuit":
         return f"artifact must be {{'kind': 'synthesis-circuit', 'path': {CIRCUIT_FILE!r}, ...}}"

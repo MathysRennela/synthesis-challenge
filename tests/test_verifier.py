@@ -60,6 +60,7 @@ def valid_envelope(sub_id, circuit, text):
     return {"schema_version": "0.1.0", "challenge_id": "ft.block-synthesis", "challenge_version": SUITE["version"],
             "track_id": "molecular-evolution", "task_ids": [f"{circuit['task_id']}@{SUITE['version']}"],
             "submission_id": sub_id, "authors": ["@someone"],
+            "method": {"name": "second-order Trotter", "tags": ["trotter-product"]},
             "artifact": {"kind": "synthesis-circuit", "path": "circuit.txt",
                          "sha256": verify.sha256_bytes(text.encode("ascii"))},
             "provenance": {"source_repository": "https://example.org/x", "source_revision": "0" * 40}}
@@ -1114,3 +1115,23 @@ def test_conserved_terms_must_commute_with_each_other():
     assert baselines.conserved_single_qubit_terms(task) == []
     ok = {"system_qubits": 2, "terms": [["ZI", 0.5], ["IZ", 0.5], ["ZZ", 1.0]]}
     assert [p for p, _ in baselines.conserved_single_qubit_terms(ok)] == ["ZI", "IZ"]
+
+
+@pytest.mark.parametrize("method", [None, "trotter", {"tags": []}, {"name": " "}, {"name": "m", "tags": "trotter-product"},
+                                    {"name": "m", "tags": ["not-a-tag"]}, {"name": "m", "tags": [5]}])
+def test_method_must_name_itself_and_use_the_pinned_tags(tmp_path, valid_h2_circuit, method):
+    text = verify.dumps_circuit(valid_h2_circuit["task_id"], valid_h2_circuit["n_qubits"], valid_h2_circuit["gates"])
+    env = valid_envelope("tagged-entry", valid_h2_circuit, text)
+    if method is None:
+        env.pop("method")
+    else:
+        env["method"] = method
+    d = write_submission(tmp_path, "tagged-entry", valid_h2_circuit, (json.dumps(env, indent=1) + "\n").encode())
+    res = verify.verify_submission_dir(d)
+    assert not res["passed"] and "method" in res["reason"]
+
+
+def test_every_baseline_tag_is_in_the_vocabulary():
+    for d in BASELINE_DIRS:
+        tags = json.loads((d / "submission.json").read_text())["method"]["tags"]
+        assert set(tags) <= set(SUITE["method_tags"]), d.name

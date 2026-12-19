@@ -65,6 +65,7 @@ Gates are H, S, Sdg, X, Y, Z, T, Tdg, CNOT and CZ. Qubits 0 to `target_qubits âˆ
 ```
 
 - `<id>` is 1 to 128 characters of lowercase `[a-z0-9-]`, starting with a letter or digit.
+- `method.tags` must come from `method_tags` in `suite/suite.json`, the pinned list of method filters; `other` covers anything it lacks.
 - `authors` must include the GitHub account that opens the pull request. A maintainer filing on someone's behalf adds themselves as a co-author.
 - Only the baselines listed in `suite/suite.json` may set `"baseline": true`.
 - The file must be written exactly as `json.dumps(doc, indent=1, ensure_ascii=False)` writes it, plus a final newline; `python verify/check_submissions_format.py --fix` rewrites it that way.
@@ -79,6 +80,12 @@ uv run --frozen python verify/verify.py submissions/<id>/
 ```
 
 The receipt states whether the circuit passes, its resources (T-count, T-depth, ancillas and more) and its error.
+
+Then run every pull-request check locally, against `origin/main`, as the GitHub login that will open the pull request (the duplicate check needs `gh` signed in):
+
+```sh
+make preflight AUTHOR=<your-github-login>
+```
 
 ## 5. Open the pull request
 
