@@ -28,10 +28,10 @@
   "molecular-evolution": "Molecular Hamiltonians: many non-local terms with a wide spread of coefficients.",
   "lattice-evolution": "Lattice Hamiltonians: few, geometrically local terms."
  },
- "smoke_task": "molecular-evolution.h2-4q-uncontrolled-t1-eps1e-3",
+ "smoke_task": "molecular-evolution.h2-4q-uncontrolled-t1.5-eps1e-3",
  "tasks": [
   {
-   "id": "molecular-evolution.h2-4q-uncontrolled-t1-eps1e-3",
+   "id": "molecular-evolution.h2-4q-uncontrolled-t1.5-eps1e-3",
    "track": "molecular-evolution",
    "role": "smoke",
    "model": "h2_sto3g_jw",
@@ -40,12 +40,12 @@
    "max_ancillas": 2,
    "max_gates": 400000,
    "max_dense_ops": 100000,
-   "t": 1.0,
+   "t": 1.5,
    "description": "H2 STO-3G (R = 0.7414 A, Jordan-Wigner, 15 Pauli terms). Non-competitive smoke test: n = 4 is small enough for unstructured unitary synthesis.",
-   "scenario": "None: a non-competitive smoke test, not ranked. Its time t = 1 is chosen only so the identity circuit clears the non-triviality floor."
+   "scenario": "None: a non-competitive smoke test, not ranked."
   },
   {
-   "id": "molecular-evolution.h4-chain-8q-uncontrolled-t0.1-eps1e-3",
+   "id": "molecular-evolution.h4-chain-8q-uncontrolled-t0.62-eps1e-3",
    "track": "molecular-evolution",
    "role": "scored",
    "model": "h4_chain_sto3g_jw",
@@ -54,12 +54,12 @@
    "max_ancillas": 4,
    "max_gates": 400000,
    "max_dense_ops": 8000,
-   "t": 0.1,
-   "scenario": "Draft. One short-time block of a Trotterized ground-state energy estimate (phase estimation or a Krylov/filter method) for the linear H4 chain, a standard strongly correlated test system. The time is fixed at freeze from the measured baselines.",
+   "t": 0.62,
+   "scenario": "Draft. One block of a Trotterized ground-state energy estimate (phase estimation, or a Krylov or filter method) for the linear H4 chain at 1.0 A, a moderately correlated test system (FCI - HF about 68 mHa). With t = pi / (lambda_max - lambda_min), epsilon / t is about 1.6 mHa, chemical accuracy.",
    "description": "Linear H4 chain (spacing 1.0 A), STO-3G, all 4 orbitals active, Jordan-Wigner, uncontrolled e^{-iHt}."
   },
   {
-   "id": "molecular-evolution.lih-8q-controlled-t0.1-eps1e-3",
+   "id": "molecular-evolution.lih-8q-controlled-t0.63-eps1e-3",
    "track": "molecular-evolution",
    "role": "scored",
    "model": "lih_sto3g_fc_2e4o_jw",
@@ -68,12 +68,12 @@
    "max_ancillas": 3,
    "max_gates": 400000,
    "max_dense_ops": 3000,
-   "t": 0.1,
-   "scenario": "Draft. One controlled-U block of phase estimation for the LiH ground state in a (2e, 4o) active space; the identity term sets the block's relative phase. The time is fixed at freeze from the measured baselines.",
+   "t": 0.63,
+   "scenario": "Draft. One controlled-U block of phase estimation in a (2e, 4o) LiH active space; the identity term sets the block's relative phase. With t = pi / (lambda_max - lambda_min), epsilon / t is about 1.6 mHa, chemical accuracy. The active space captures only 1.8 mHa of correlation, so this is a compilation target, not a chemically meaningful LiH energy.",
    "description": "LiH (1.595 A), STO-3G, Li 1s frozen, (2e, 4o) active space keeping the degenerate pi pair, Jordan-Wigner, controlled e^{-iHt} with qubit 0 as control (8 + 1 target qubits)."
   },
   {
-   "id": "lattice-evolution.hubbard-2x2-8q-uncontrolled-t0.25-eps1e-3",
+   "id": "lattice-evolution.hubbard-2x2-8q-uncontrolled-t0.26-eps1e-3",
    "track": "lattice-evolution",
    "role": "scored",
    "model": "hubbard_2x2_jw",
@@ -82,11 +82,12 @@
    "max_ancillas": 4,
    "max_gates": 400000,
    "max_dense_ops": 7000,
-   "t": 0.25,
-   "description": "2x2 open Fermi-Hubbard plaquette (4 bonds, t_hop = 1, U = 2), Jordan-Wigner, uncontrolled e^{-iHt}."
+   "t": 0.26,
+   "description": "2x2 open Fermi-Hubbard lattice (t_hop = 1, U = 2): its 4 bonds form a 4-site ring, one bond more than the 1x4 chain, so nothing genuinely two-dimensional is tested. On-site term U n_up n_down. Jordan-Wigner, uncontrolled e^{-iHt}.",
+   "scenario": "Draft. One block of phase estimation or of a dynamics simulation of the Hubbard ring. With t = pi / (lambda_max - lambda_min), epsilon / t is 3.8e-3 in units of the hopping t_hop."
   },
   {
-   "id": "lattice-evolution.hubbard-1x4-8q-controlled-t0.25-eps1e-3",
+   "id": "lattice-evolution.hubbard-1x4-8q-controlled-t0.28-eps1e-3",
    "track": "lattice-evolution",
    "role": "scored",
    "model": "hubbard_1x4_jw",
@@ -95,40 +96,41 @@
    "max_ancillas": 3,
    "max_gates": 400000,
    "max_dense_ops": 3000,
-   "t": 0.25,
-   "description": "1x4 open Fermi-Hubbard chain (t_hop = 1, U = 2), Jordan-Wigner, controlled e^{-iHt} with qubit 0 as control (8 + 1 target qubits), including the identity-term relative phase."
+   "t": 0.28,
+   "description": "1x4 open Fermi-Hubbard chain (t_hop = 1, U = 2), on-site term U n_up n_down, Jordan-Wigner, controlled e^{-iHt} with qubit 0 as control (8 + 1 target qubits), including the identity-term relative phase, which depends on that on-site convention.",
+   "scenario": "Draft. One controlled-U block of phase estimation for the Hubbard chain. With t = pi / (lambda_max - lambda_min), epsilon / t is 3.6e-3 in units of the hopping t_hop."
   },
   {
-   "id": "lattice-evolution.heisenberg-10q-uncontrolled-t0.2-eps1e-3",
+   "id": "lattice-evolution.heisenberg-10q-uncontrolled-t0.11-eps1e-3",
    "track": "lattice-evolution",
    "role": "scored",
-   "model": "heisenberg_10q_obc",
+   "model": "heisenberg_10q_obc_disordered",
    "system_qubits": 10,
    "controlled": false,
    "max_ancillas": 0,
    "max_gates": 400000,
    "max_dense_ops": 4000,
-   "t": 0.2,
-   "description": "10-site open Heisenberg XXX chain with a uniform Z field (J = 1, h = 0.5), uncontrolled e^{-iHt}. Spin-system control."
+   "t": 0.11,
+   "description": "10-site open Heisenberg chain with a disordered Z field, as in Childs et al. (PNAS 2018): Pauli couplings 1 (4x the spin-1/2 J of a J S.S convention) and h_j uniform in [-1, 1], committed as data. Uncontrolled e^{-iHt}. Spin-system control.",
+   "scenario": "Draft. One block of a dynamics simulation of the disordered Heisenberg chain, the benchmark of Childs et al. With t = pi / (lambda_max - lambda_min), epsilon / t is 9.1e-3 in units of the Pauli coupling."
   }
  ],
  "dense_op_caps_status": "draft: from a workstation run of calibrate_caps.py; set at freeze on the pinned ubuntu-24.04 runner so a worst-case circuit verifies within 30 s",
- "tasks_manifest_sha256": "926a1bd4be830a687d79fea1b9f016691522786facd2890a7bff1959d31e6b89",
+ "tasks_manifest_sha256": "4a9af2f359a8790bd23bed3627a401f2fd88d7ee698dbf00726f58ca2fd64838",
  "baselines": [
   "baseline-h2-4q-commuting-groups",
-  "baseline-h2-4q-term-ordered",
-  "baseline-h4-chain-8q-commuting-groups",
-  "baseline-h4-chain-8q-term-ordered",
+  "baseline-h2-4q-parity-ancillas",
+  "baseline-h4-chain-8q-multirate",
   "baseline-heisenberg-10q-commuting-groups",
-  "baseline-heisenberg-10q-term-ordered",
   "baseline-hubbard-1x4-8q-ancilla-fanout",
   "baseline-hubbard-1x4-8q-commuting-groups",
   "baseline-hubbard-1x4-8q-term-ordered",
   "baseline-hubbard-2x2-8q-commuting-groups",
   "baseline-hubbard-2x2-8q-term-ordered",
   "baseline-lih-8q-ancilla-fanout",
-  "baseline-lih-8q-commuting-groups",
-  "baseline-lih-8q-term-ordered"
+  "baseline-lih-8q-commuting-groups"
  ],
- "baselines_status": "the only submission ids that are baselines; a submission's \"baseline\" flag must agree with this list"
+ "baselines_status": "the only submission ids that are baselines; a submission's \"baseline\" flag must agree with this list",
+ "evolution_time_rule": "t = pi / (lambda_max - lambda_min) of the task Hamiltonian on the full qubit space, rounded to two significant figures",
+ "error_space": "the full qubit space with clean ancillas: a deliberate worst case; methods exact only in a particle-number sector are not credited for that"
 }

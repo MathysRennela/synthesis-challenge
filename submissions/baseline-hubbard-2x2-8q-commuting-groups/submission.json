@@ -4,7 +4,7 @@
  "challenge_version": "0.1.0-draft",
  "track_id": "lattice-evolution",
  "task_ids": [
-  "lattice-evolution.hubbard-2x2-8q-uncontrolled-t0.25-eps1e-3@0.1.0-draft"
+  "lattice-evolution.hubbard-2x2-8q-uncontrolled-t0.26-eps1e-3@0.1.0-draft"
  ],
  "submission_id": "baseline-hubbard-2x2-8q-commuting-groups",
  "authors": [
@@ -20,24 +20,25 @@
  "recipe": {
   "script": "baselines/baselines.py",
   "variant": "trotter2-gridsynth-grouped",
-  "steps": 8,
-  "rotation_precision": 1.3275377360255125e-05,
+  "steps": 9,
+  "rotation_precision": 1.2806247029276169e-05,
+  "conserved_terms_once": true,
   "pygridsynth": "2.0.0",
   "max_error_over_epsilon": 0.98
  },
  "self_reported": {
-  "rotations": 300,
+  "rotations": 264,
   "identity_rotations": 0,
   "identity_term_fraction": 0.0,
-  "achieved_over_epsilon": 0.8702079399612698
+  "achieved_over_epsilon": 0.9558241464273722
  },
  "artifact": {
   "kind": "synthesis-circuit",
   "path": "circuit.txt",
-  "sha256": "12e9754451b8ae357170154019f5058e3e801e0440edd819d6f5c97a86d7c525"
+  "sha256": "968453a05a039c65e359efe2e41ba03ccb809e5d71960ba72e870a62e9f64bae"
  },
  "provenance": {
   "source_repository": "https://github.com/unitaryfoundation/synthesis-challenge",
-  "source_revision": "f3ff01b6eebecaafb791df02eb5a2b90ff9a59e1"
+  "source_revision": "607f8ee20dd126618ee7000804f7a6547469f77c"
  }
 }

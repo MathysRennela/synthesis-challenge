@@ -1,8 +1,8 @@
 {
  "suite_version": "0.1.0-draft",
  "tasks": {
-  "molecular-evolution.h2-4q-uncontrolled-t1-eps1e-3": {
-   "sha256": "cb7cc6ca47bf9e6a42b245fc6a8ef11e26616b1ba8802c2d51cb34150fbe851e",
+  "molecular-evolution.h2-4q-uncontrolled-t1.5-eps1e-3": {
+   "sha256": "4f2f8de6ef87d799a775676cdf1860d8bc359d664a1016b55d62422fa434c6b8",
    "track": "molecular-evolution",
    "role": "smoke",
    "target_qubits": 4,
@@ -10,14 +10,14 @@
    "max_gates": 400000,
    "max_dense_ops": 100000,
    "num_terms": 15,
-   "t": 1.0,
+   "t": 1.5,
    "epsilon": 0.001,
    "ground_state_energy": -1.13727017,
-   "identity_circuit_error": 0.9839280512,
+   "identity_circuit_error": 1.3944460622,
    "expm_vs_eigh_below": 1e-12
   },
-  "molecular-evolution.h4-chain-8q-uncontrolled-t0.1-eps1e-3": {
-   "sha256": "77ffac47bb836e2f5c0ab8b9b92f90dc18e64a25510659401f74d843212f6b8a",
+  "molecular-evolution.h4-chain-8q-uncontrolled-t0.62-eps1e-3": {
+   "sha256": "464a7d731ad318de0723979e40c0e472867b9c09d1768833b99707751d57a4bc",
    "track": "molecular-evolution",
    "role": "scored",
    "target_qubits": 8,
@@ -25,14 +25,14 @@
    "max_gates": 400000,
    "max_dense_ops": 8000,
    "num_terms": 185,
-   "t": 0.1,
+   "t": 0.62,
    "epsilon": 0.001,
    "ground_state_energy": -2.16638745,
-   "identity_circuit_error": 0.2511823656,
+   "identity_circuit_error": 1.4075921364,
    "expm_vs_eigh_below": 1e-12
   },
-  "molecular-evolution.lih-8q-controlled-t0.1-eps1e-3": {
-   "sha256": "5e1d806285f8f6c5f956af540e34d4e15818230d3c7a0751ddeacbf0226f4ca2",
+  "molecular-evolution.lih-8q-controlled-t0.63-eps1e-3": {
+   "sha256": "a4f95820932fa5d51c4acd275d450374c5886eb507de2efaab4243cd6dda2fbd",
    "track": "molecular-evolution",
    "role": "scored",
    "target_qubits": 9,
@@ -40,14 +40,14 @@
    "max_gates": 400000,
    "max_dense_ops": 3000,
    "num_terms": 105,
-   "t": 0.1,
+   "t": 0.63,
    "epsilon": 0.001,
    "ground_state_energy": -7.86384169,
-   "identity_circuit_error": 0.3906641623,
+   "identity_circuit_error": 1.7933231088,
    "expm_vs_eigh_below": 1e-12
   },
-  "lattice-evolution.hubbard-2x2-8q-uncontrolled-t0.25-eps1e-3": {
-   "sha256": "d8e07a6d5e2f7e8d0cbc0262a74709dfcf912adc6826685380172524e9767035",
+  "lattice-evolution.hubbard-2x2-8q-uncontrolled-t0.26-eps1e-3": {
+   "sha256": "3bcdee2e67ad228ed3f794f43a324b69521322b806a6481454851e282d13bc36",
    "track": "lattice-evolution",
    "role": "scored",
    "target_qubits": 8,
@@ -55,14 +55,14 @@
    "max_gates": 400000,
    "max_dense_ops": 7000,
    "num_terms": 29,
-   "t": 0.25,
+   "t": 0.26,
    "epsilon": 0.001,
-   "ground_state_energy": -3.62721301,
-   "identity_circuit_error": 1.3916474844,
+   "ground_state_energy": -2.82842712,
+   "identity_circuit_error": 1.4351981813,
    "expm_vs_eigh_below": 1e-12
   },
-  "lattice-evolution.hubbard-1x4-8q-controlled-t0.25-eps1e-3": {
-   "sha256": "d870d071917220d39913b72e7c6b27fed6e7ef399bca4e04642635d500806961",
+  "lattice-evolution.hubbard-1x4-8q-controlled-t0.28-eps1e-3": {
+   "sha256": "9b8066a61a2b668bc0219b1a0f73bd4d29c8b4dc75c3e6fae6723410182fa097",
    "track": "lattice-evolution",
    "role": "scored",
    "target_qubits": 9,
@@ -70,14 +70,14 @@
    "max_gates": 400000,
    "max_dense_ops": 3000,
    "num_terms": 25,
-   "t": 0.25,
+   "t": 0.28,
    "epsilon": 0.001,
-   "ground_state_energy": -3.06953536,
-   "identity_circuit_error": 1.2842899773,
+   "ground_state_energy": -2.87594281,
+   "identity_circuit_error": 1.4079349157,
    "expm_vs_eigh_below": 1e-12
   },
-  "lattice-evolution.heisenberg-10q-uncontrolled-t0.2-eps1e-3": {
-   "sha256": "26b02ab4f3a67866616317276e4333ca4980d5d6028d4f259fd0d4434ca7d740",
+  "lattice-evolution.heisenberg-10q-uncontrolled-t0.11-eps1e-3": {
+   "sha256": "364f04fbb19cd80e682d8b552935946527db2e0840e9eb62dd2570377d8b1d6b",
    "track": "lattice-evolution",
    "role": "scored",
    "target_qubits": 10,
@@ -85,10 +85,10 @@
    "max_gates": 400000,
    "max_dense_ops": 4000,
    "num_terms": 37,
-   "t": 0.2,
+   "t": 0.11,
    "epsilon": 0.001,
-   "ground_state_energy": -17.03214083,
-   "identity_circuit_error": 1.9975005208,
+   "ground_state_energy": -17.51573291,
+   "identity_circuit_error": 1.3926191065,
    "expm_vs_eigh_below": 1e-12
   }
  }
