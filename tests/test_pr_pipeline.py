@@ -190,3 +190,45 @@ def test_verify_changed_does_not_miss_quoted_paths(pr_tree, capsys, rel):
     _git(pr_tree, "commit", "-qm", "odd path")
     assert verify_changed.main(["--root", str(pr_tree), "--base", "main"]) == 1
     assert "nothing to verify" not in capsys.readouterr().out
+
+
+def test_a_grown_trusted_set_is_reported(tmp_path, capsys):
+    root = _copy_trusted(tmp_path)
+    (root / "verify" / "check_new.py").write_text("print('hi')\n")
+    cvi.update(str(root))
+    capsys.readouterr()
+    assert cvi.check(str(root)) == 0
+    assert "verify/check_new.py: added to the trusted files by this change" in capsys.readouterr().out
+
+
+# --- the workflow's trust boundary ---
+
+WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.y*ml"))
+
+
+@pytest.mark.parametrize("path", WORKFLOWS, ids=lambda p: p.name)
+def test_workflow_trust_boundary(path):
+    import re
+    text = path.read_text()
+    assert "pull_request_target" not in text
+    assert re.search(r"^permissions:\n  contents: read\n", text, re.M), "default permissions must be read-only"
+    for uses in re.findall(r"uses:\s*(\S+)", text):
+        assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", uses), f"action not pinned by commit: {uses}"
+    assert text.count("persist-credentials: false") == text.count("actions/checkout@")
+    assert "enable-cache: false" in text and "enable-cache: true" not in text
+    # Untrusted event text reaches scripts only through the environment.
+    for field in ("github.event.pull_request.body", "github.event.pull_request.title", "github.head_ref"):
+        for line in text.splitlines():
+            if field in line:
+                assert re.match(r"\s+[A-Z_]+: \$\{\{ " + re.escape(field) + r" \}\}$", line), line
+
+
+def test_the_checks_job_runs_only_trusted_code():
+    text = (ROOT / ".github" / "workflows" / "pr-checks.yml").read_text()
+    job = text.split("\n  checks:\n", 1)[1]
+    assert "path: submitted" in job and 'git worktree add --detach ../trusted' in job
+    for line in job.splitlines():
+        if line.strip().startswith(("run:", "python3 ", "uv run")):
+            assert "../submitted/" not in line.split("--root")[0], line
+    assert "working-directory: submitted" in job.split("capture the PR body")[0]
+    assert job.count("working-directory: trusted") >= 2

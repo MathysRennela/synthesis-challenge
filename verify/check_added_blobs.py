@@ -107,6 +107,10 @@ def non_regular_problems(paths, root):
     problems = []
     for rel in sorted(paths):
         mode, oid = entries.get(rel, ("", ""))
+        if mode == "100755" and rel.startswith("submissions/"):
+            # Same rule as the scope check: a submission file is a plain 100644 file.
+            problems.append((rel, "an executable file in submissions/; submission files are plain 100644 files"))
+            continue
         if mode in REGULAR_MODES:
             continue
         if mode == "120000":

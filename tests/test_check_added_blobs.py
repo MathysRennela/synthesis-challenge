@@ -212,3 +212,18 @@ def test_replacing_a_file_with_a_symlink_is_refused(tmp_path, capsys):
     _git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "link")
     assert _main(repo) == 1
     assert "notes/a.md: a symlink to '/etc/passwd'" in capsys.readouterr().out
+
+
+def test_an_executable_submission_file_is_refused_but_an_executable_script_is_not(tmp_path, capsys):
+    repo = _repo(tmp_path)
+    (repo / "submissions" / "x").mkdir(parents=True)
+    (repo / "submissions" / "x" / "circuit.txt").write_text("synthesis-circuit 1\n")
+    (repo / "submissions" / "x" / "circuit.txt").chmod(0o755)
+    (repo / "scripts").mkdir()
+    (repo / "scripts" / "run.sh").write_text("#!/bin/sh\necho ok\n")
+    (repo / "scripts" / "run.sh").chmod(0o755)
+    _git(repo, "add", "-A")
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "pr")
+    assert _main(repo) == 1
+    out = capsys.readouterr().out
+    assert "submissions/x/circuit.txt" in out and "100644" in out and "scripts/run.sh" not in out

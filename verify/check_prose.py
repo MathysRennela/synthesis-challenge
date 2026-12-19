@@ -1,7 +1,10 @@
 # Provenance: copied from unitaryfoundation/qldpc-challenge
 #   path: verify/check_prose.py
 #   commit: 738f95693dc8998f7218c45760931ae613e00c85
-#   adapted: synthesis paths and ignored directories, a note must name a submission; code-revision checks dropped
+#   adapted: synthesis paths; .gitignore-aware matching of ignored output instead of a substring test; a note must
+#     name a submission; TODO/FIXME/TBD count as leftover scaffolding; an allow-list of public organisation
+#     repositories (owner-qualified names) and SHA-256 hashes of private repository names (bare names), applied
+#     to the PR body, notes, added lines and commit messages; code-revision checks dropped
 """Check that a PR body and its notes only point at things a reader can open.
 
 The board's durable value is the evidence trail, and an evidence trail that cites
@@ -54,6 +57,7 @@ python3 before any environment is installed.
 """
 
 import argparse
+import hashlib
 import fnmatch
 import os
 import re
@@ -284,10 +288,30 @@ def resolves(tok, root, near=None):
 ORG_REPOSITORY = re.compile(r"(?<![\w.-])unitaryfoundation/([A-Za-z0-9_.-]+?)(?=[^A-Za-z0-9_-]|\.git\b|$)", re.I)
 
 
+# SHA-256 of the lowercased names of this organisation's repositories that are
+# not public. A bare name (without its owner) matching one of these is refused
+# too. Hashes, so that this public file never spells a private name out.
+PRIVATE_NAME_SHA256 = frozenset({
+    "597305cbc10797e0cf4beefb487837aa250e53af1a33ec32891cc809b2df2356",
+})
+NAME_TOKEN = re.compile(r"(?<![A-Za-z0-9_.-])[A-Za-z0-9][A-Za-z0-9_.-]{2,99}(?![A-Za-z0-9_-])")
+
+
+def private_names(text):
+    """Bare words in `text` whose lowercased SHA-256 is in PRIVATE_NAME_SHA256."""
+    hits = []
+    for m in NAME_TOKEN.finditer(text):
+        word = m.group(0).rstrip(".")
+        if hashlib.sha256(word.lower().encode()).hexdigest() in PRIVATE_NAME_SHA256 and word not in hits:
+            hits.append(word)
+    return hits
+
+
 def unlisted_repositories(text):
     """unitaryfoundation/<name> mentions whose <name> is not in PUBLIC_REPOSITORIES."""
     public = {n.lower() for n in PUBLIC_REPOSITORIES}
-    return [m.group(0) for m in ORG_REPOSITORY.finditer(text) if m.group(1).rstrip(".").lower() not in public]
+    owned = [m.group(0) for m in ORG_REPOSITORY.finditer(text) if m.group(1).rstrip(".").lower() not in public]
+    return owned + [w for w in private_names(text) if not any(w in o for o in owned)]
 
 
 def check_text(text, label, root, problems, note_id=None, near=None):

@@ -136,11 +136,16 @@ def check(root=_ROOT):
     # pins at its present hash, or a file it neither carries nor pins. Every
     # other mismatch still fails, and the manifest diff is what review reads.
     foreign = os.path.abspath(root) != os.path.abspath(_ROOT)
+    drift, notes = [], []
     if foreign:
         # The trusted checkout's own trusted files are expected too, so a change
-        # cannot delete one and unpin it in the same diff.
-        expected = tuple(dict.fromkeys(expected + trusted_files(_ROOT)))
-    drift, notes = [], []
+        # cannot delete one and unpin it in the same diff. A file the change adds
+        # to the trusted set is reported, so a grown closure is never silent.
+        base_files = trusted_files(_ROOT)
+        for fn in expected:
+            if fn not in base_files:
+                notes.append(f"{fn}: added to the trusted files by this change; it must be pinned and reviewed")
+        expected = tuple(dict.fromkeys(expected + base_files))
     for fn in expected:
         if fn not in cur:
             # Removing a trusted file is never silent: it fails here, and a

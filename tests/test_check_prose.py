@@ -434,3 +434,18 @@ def test_lines_already_on_the_base_are_not_rescanned(tmp_path, capsys):
 def test_an_unknown_base_fails_closed_for_the_line_scan(tmp_path, capsys):
     root, git = _git_repo(tmp_path)
     assert check_prose.main(["--root", str(root), "--base", "no-such-ref"]) == 1
+
+
+def test_a_bare_private_name_is_caught_by_its_hash(tree, monkeypatch):
+    import hashlib
+
+    fake = "secret-" + "project"
+    monkeypatch.setattr(check_prose, "PRIVATE_NAME_SHA256",
+                        frozenset({hashlib.sha256(fake.encode()).hexdigest()}))
+    assert problems_for(f"as specified in {fake}, section 4", tree) == ["names a repository that is not listed as public"]
+    assert problems_for(f"see {fake.upper()}.", tree) == ["names a repository that is not listed as public"]
+    assert problems_for(f"see {fake}-mirror and my-{fake}", tree) == []
+
+
+def test_the_private_name_hashes_are_well_formed():
+    assert all(len(h) == 64 and int(h, 16) >= 0 for h in check_prose.PRIVATE_NAME_SHA256)

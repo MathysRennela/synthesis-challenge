@@ -27,10 +27,10 @@ Needs `gh` (the GitHub CLI, on every hosted runner) with a token that can
 read the repository's pull requests, and a checkout whose `origin` serves
 refs/pull/<n>/head (the base repository holds every PR's head commits, forks
 included). Everything it does on GitHub is read-only. A listing that fails is
-reported as a warning and the open-PR comparison is skipped: an API outage
-must not hold every submission, and the base-branch comparison on the next
-run catches what this could not see. A single PR whose files or head cannot
-be read is skipped with a note.
+refused: the check fails closed, and is rerun once GitHub answers, rather than
+pass a PR whose comparison against the open PRs did not run. Nothing runs
+this check after a merge yet; a post-merge duplicate sweep of main is a
+tracked follow-up.
 
 Stdlib only: it runs with plain python3 before any environment is installed.
 
