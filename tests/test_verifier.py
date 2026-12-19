@@ -885,3 +885,38 @@ def test_heisenberg_has_no_ancillas():
 @needs_baselines
 def test_baselines_rebuild_byte_for_byte_from_their_recipes():
     baselines.rebuild()
+
+
+def test_gate_only_cap_uses_the_worst_dense_share():
+    import sys
+    sys.path.insert(0, str(ROOT / "calibration"))
+    import calibrate_caps
+    # "H a; H b; CNOT a b" repeated attains the bound: 2 dense ops per 3 gates.
+    gates = [["H", 0], ["H", 1], ["CNOT", 0, 1]] * 100
+    assert verify.count_dense_ops(2, [(g[0], tuple(g[1:])) for g in gates]) == 200
+    assert calibrate_caps.max_dense_ops(300, 2) >= 200
+    # A lone H per qubit is all dense ops: the end closes one run per qubit.
+    lone = [["H", q] for q in range(12)]
+    assert verify.count_dense_ops(12, [(g[0], tuple(g[1:])) for g in lone]) == 12
+    assert calibrate_caps.max_dense_ops(12, 12) == 12
+    # The bound holds on random circuits.
+    import random
+    rng = random.Random(5)
+    for _ in range(300):
+        n = rng.randint(2, 6)
+        circ = []
+        for _ in range(rng.randint(1, 40)):
+            if rng.random() < 0.4:
+                a, b = rng.sample(range(n), 2)
+                circ.append(("CNOT", (a, b)))
+            else:
+                circ.append((rng.choice(["H", "T", "S"]), (rng.randrange(n),)))
+        assert verify.count_dense_ops(n, circ) <= calibrate_caps.max_dense_ops(len(circ), n)
+    # The cap keeps the worst mix within budget and is stricter than the old half-and-half mix.
+    spare, per_dense, per_mono, n = 30.0, 1e-3, 1e-6, 12
+    cap = calibrate_caps.gate_cap_without_dense_cap(spare, per_dense, per_mono, n)
+    d = calibrate_caps.max_dense_ops(cap, n)
+    assert d * per_dense + (cap - d) * per_mono <= spare
+    d1 = calibrate_caps.max_dense_ops(cap + 1, n)
+    assert d1 * per_dense + (cap + 1 - d1) * per_mono > spare
+    assert cap < int(spare / (0.5 * per_dense + 0.5 * per_mono))
