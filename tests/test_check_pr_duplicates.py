@@ -195,6 +195,30 @@ def test_main_fails_closed_when_github_is_unreachable(repo, monkeypatch, capsys)
     assert D.main(["--root", repo, *_ARGS]) == 1
 
 
+def test_main_fails_closed_when_the_open_pr_heads_cannot_be_fetched(repo, monkeypatch, capsys):
+    _fake_github(monkeypatch, {10: {"author": "a", "title": "t"}}, {10: {"submissions/a-1/circuit.txt": B}})
+
+    def fail(root, ns):
+        raise subprocess.CalledProcessError(1, ["git"], stderr="fetch refused")
+
+    monkeypatch.setattr(D, "fetch_heads", fail)
+    rc = D.main(["--root", repo, *_ARGS])
+    out = capsys.readouterr().out
+    assert rc == 1 and "failing closed" in out and "fetch refused" in out, out
+
+
+def test_main_fails_closed_when_an_open_prs_circuit_cannot_be_read(repo, monkeypatch, capsys):
+    _fake_github(monkeypatch, {10: {"author": "a", "title": "t"}}, {10: {"submissions/a-1/circuit.txt": B}})
+
+    def unreadable(root, n, path):
+        raise OSError("gone")
+
+    monkeypatch.setattr(D, "pr_circuit", unreadable)
+    rc = D.main(["--root", repo, *_ARGS])
+    out = capsys.readouterr().out
+    assert rc == 1 and "failing closed" in out, out
+
+
 def test_main_fails_closed_when_a_prs_files_cannot_be_listed(repo, monkeypatch, capsys):
     _fake_github(monkeypatch, {10: {"author": "a", "title": "t"}}, {})
 

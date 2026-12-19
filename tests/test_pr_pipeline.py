@@ -102,7 +102,11 @@ def pr_tree(tmp_path):
     return root
 
 
-def _add(root, sub_id, src="baseline-h2-4q-term-ordered", mutate=None):
+# Any committed H2 baseline will do as a template; the set of baselines changes with the suite.
+H2_BASELINE = next((d.name for d in sorted((ROOT / "submissions").glob("baseline-h2-*")) if d.is_dir()), None)
+
+
+def _add(root, sub_id, src=H2_BASELINE, mutate=None):
     d = root / "submissions" / sub_id
     shutil.copytree(ROOT / "submissions" / src, d)
     env = json.loads((d / "submission.json").read_text())
@@ -115,7 +119,7 @@ def _add(root, sub_id, src="baseline-h2-4q-term-ordered", mutate=None):
     _git(root, "commit", "-qm", sub_id)
 
 
-@pytest.mark.skipif(not (ROOT / "submissions" / "baseline-h2-4q-term-ordered").is_dir(), reason="needs baselines")
+@pytest.mark.skipif(H2_BASELINE is None, reason="needs baselines")
 def test_verify_changed_verifies_added_submissions(pr_tree, tmp_path, capsys):
     _add(pr_tree, "good-entry")
     assert verify_changed.main(["--root", str(pr_tree), "--base", "main", "--out-dir", str(tmp_path / "r")]) == 0
@@ -123,7 +127,7 @@ def test_verify_changed_verifies_added_submissions(pr_tree, tmp_path, capsys):
     assert json.loads((tmp_path / "r" / "good-entry.receipt.json").read_text())["passed"]
 
 
-@pytest.mark.skipif(not (ROOT / "submissions" / "baseline-h2-4q-term-ordered").is_dir(), reason="needs baselines")
+@pytest.mark.skipif(H2_BASELINE is None, reason="needs baselines")
 def test_verify_changed_fails_a_bad_submission(pr_tree, capsys):
     def corrupt(d, env):
         (d / "circuit.txt").write_text((d / "circuit.txt").read_text() + "Rz 0\n")

@@ -306,18 +306,18 @@ def main(argv=None):
         try:
             fetch_heads(args.root, sorted(files))
         except subprocess.CalledProcessError as e:
-            print(
-                f"::warning::could not fetch the heads of the open PRs ({e.stderr.strip()}); "
-                f"duplicate check against open PRs skipped"
-            )
-            files = {}
+            print(f"::error::could not fetch the heads of the open PRs ({e.stderr.strip()}); failing closed, "
+                  "rerun this check once GitHub answers")
+            return 1
         try:
             for number in sorted(files):
                 for path in files[number]:
                     try:
                         others.append((number, path, fingerprint(pr_circuit(args.root, number, path))))
                     except Exception as e:
-                        print(f"note: could not read {path} in #{number} ({type(e).__name__}: {e}); skipped")
+                        print(f"::error::could not read {path} in #{number} ({type(e).__name__}: {e}); "
+                              "failing closed")
+                        return 1
         finally:
             drop_heads(args.root, sorted(files))
 
