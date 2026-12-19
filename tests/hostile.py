@@ -35,8 +35,8 @@ Dictionary fixtures for identity fields:
 import baselines
 import verify
 
-SMOKE = "molecular-evolution.h2-4q-uncontrolled-t1-eps1e-3"
-CONTROLLED = "lattice-evolution.hubbard-1x4-8q-controlled-t0.25-eps1e-3"
+SMOKE = "molecular-evolution.h2-4q-uncontrolled-t1.5-eps1e-3"
+CONTROLLED = "lattice-evolution.hubbard-1x4-8q-controlled-t0.28-eps1e-3"
 
 
 def forbidden_gate(tid=SMOKE):
