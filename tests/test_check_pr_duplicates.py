@@ -120,7 +120,7 @@ def _fake_github(monkeypatch, prs, circuits):
     calls = {"fetched": [], "dropped": []}
     monkeypatch.setattr(D, "open_prs", lambda repo, exclude: {n: p for n, p in prs.items() if n != exclude})
     monkeypatch.setattr(D, "pr_circuits", lambda repo, n: sorted(circuits.get(n, {})))
-    monkeypatch.setattr(D, "fetch_heads", lambda root, ns: calls["fetched"].extend(ns))
+    monkeypatch.setattr(D, "fetch_heads", lambda root, ns, repo=None: calls["fetched"].extend(ns))
     monkeypatch.setattr(D, "drop_heads", lambda root, ns: calls["dropped"].extend(ns))
     monkeypatch.setattr(D, "pr_circuit", lambda root, n, path: circuits[n][path])
     return calls
@@ -198,7 +198,7 @@ def test_main_fails_closed_when_github_is_unreachable(repo, monkeypatch, capsys)
 def test_main_fails_closed_when_the_open_pr_heads_cannot_be_fetched(repo, monkeypatch, capsys):
     _fake_github(monkeypatch, {10: {"author": "a", "title": "t"}}, {10: {"submissions/a-1/circuit.txt": B}})
 
-    def fail(root, ns):
+    def fail(root, ns, repo=None):
         raise subprocess.CalledProcessError(1, ["git"], stderr="fetch refused")
 
     monkeypatch.setattr(D, "fetch_heads", fail)
@@ -245,6 +245,22 @@ def test_main_fails_closed_on_an_unknown_base(repo, capsys):
 def test_main_needs_a_repository(repo, monkeypatch, capsys):
     monkeypatch.delenv("GITHUB_REPOSITORY", raising=False)
     assert D.main(["--root", repo, "--base", "main", "--pr-number", "20"]) == 2
+
+
+def test_local_preflight_pr_number_zero_refuses_any_open_pr_duplicate(repo, monkeypatch, capsys):
+    _fake_github(monkeypatch, {1: {"author": "a", "title": "t"}}, {1: {"submissions/bob-1/circuit.txt": A}})
+    rc = D.main(["--root", repo, "--base", "main", "--repo", "o/r", "--pr-number", "0"])
+    out = capsys.readouterr().out
+    assert rc == 1 and "::error::submissions/alice-1/circuit.txt" in out and "#1" in out, out
+
+
+def test_fetch_remote_handles_forks_and_upstream(repo):
+    _git(repo, "remote", "add", "origin", "https://github.com/someone/synthesis-challenge.git")
+    assert D.fetch_remote(repo, "unitaryfoundation/synthesis-challenge") == (
+        "https://github.com/unitaryfoundation/synthesis-challenge.git"
+    )
+    _git(repo, "remote", "add", "upstream", "git@github.com:unitaryfoundation/synthesis-challenge.git")
+    assert D.fetch_remote(repo, "unitaryfoundation/synthesis-challenge") == "upstream"
 
 
 def test_fetch_and_read_real_pull_refs(repo, tmp_path, monkeypatch, capsys):

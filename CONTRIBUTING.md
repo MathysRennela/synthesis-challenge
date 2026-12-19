@@ -4,7 +4,7 @@ Most contributions are submissions: see [`SUBMIT.md`](SUBMIT.md). This file cove
 
 ## Trusted paths
 
-`verify/`, `site/`, `suite/`, `.github/`, `pyproject.toml`, `uv.lock` and `conftest.py` decide what the board accepts and how it ranks entries.
+`verify/`, `site/`, `suite/`, `schemas/`, `.github/`, `.githooks/`, `.python-version`, `pyproject.toml`, `uv.lock` and `conftest.py` decide what the board accepts and how it ranks entries.
 
 - **Review.** A change to any of them needs a review from a code owner (`.github/CODEOWNERS`).
 - **Re-pin.** The same pull request must re-pin the manifest:

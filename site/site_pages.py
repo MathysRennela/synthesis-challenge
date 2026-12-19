@@ -235,6 +235,11 @@ def rules_page(board):
     P.append("<h2>Record</h2><p>On the task's Pareto frontier of (T-count, T-depth, ancillas). Ties are "
              "co-records, and a record loses that status when a later entry beats it. Each ancilla budget "
              "(ancillas &le; k) has its own frontier view.</p>")
+    P.append("<h2>T-depth</h2><p>Computed by the pinned counter rule on the raw circuit in submitted gate order "
+             "(no commutation or simplification): each qubit starts at 0, <code>T</code> and <code>Tdg</code> "
+             "increment that qubit's counter by 1, single-qubit Cliffords leave counters unchanged, and every "
+             "<code>CNOT</code> or <code>CZ</code> sets both operands' counters to their maximum. T-depth is the "
+             "largest final counter.</p>")
     P.append("<h2>Board-advancing</h2><p>A record when it merged that did not merely tie an earlier entry, so "
              "it moved the frontier. The flag stays after the entry is beaten.</p>")
     P.append(f"<h2>Significant record</h2><p>Board-advancing at merge, and against a point of its significance "

@@ -5,12 +5,10 @@ description = "Verifier, suite, baselines and board of the Synthesis Challenge (
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"
-# The verifier imports only numpy and scipy; the baselines add pygridsynth and mpmath.
+# The trusted verifier imports only numpy and scipy; baselines add pygridsynth and mpmath.
 dependencies = [
     "numpy==2.4.6",
     "scipy==1.17.1",
-    "pygridsynth==2.0.0",
-    "mpmath==1.3.0",
 ]
 
 [project.optional-dependencies]
@@ -21,7 +19,14 @@ generate = [
 ]
 
 [dependency-groups]
-dev = ["pytest==9.1.1"]
+baselines = [
+    "pygridsynth==2.0.0",
+    "mpmath==1.3.0",
+]
+dev = [
+    { include-group = "baselines" },
+    "pytest==9.1.1",
+]
 
 [tool.uv]
 package = false

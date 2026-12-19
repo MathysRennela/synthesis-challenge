@@ -29,6 +29,8 @@ REPO = "unitaryfoundation/synthesis-challenge"
 
 
 def cmd_new(args):
+    import check_authorship
+
     suite = verify.load_suite()
     task, _ = verify.load_task(args.task_id)
     if not verify.SUBMISSION_ID_RE.fullmatch(args.id):
@@ -60,14 +62,27 @@ def cmd_new(args):
         env["provenance"]["agent_model"] = args.agent_model
     if args.agent_harness:
         env["provenance"]["agent_harness"] = args.agent_harness
+    problem = check_authorship.attribution_violation(env)
+    if problem:
+        print(f"FAILED: {problem}")
+        return 1
+    env_text = json.dumps(env, indent=1, ensure_ascii=False) + "\n"
+    with tempfile.TemporaryDirectory(prefix="synth-stage-") as stage:
+        staged = pathlib.Path(stage) / args.id
+        staged.mkdir()
+        (staged / verify.CIRCUIT_FILE).write_text(text)
+        (staged / verify.ENVELOPE_FILE).write_text(env_text)
+        r = verify.verify_submission_dir(staged)
+    if not r["passed"]:
+        print(f"FAILED: {r['reason']}")
+        return 1
     d.mkdir(parents=True)
     (d / verify.CIRCUIT_FILE).write_text(text)
-    (d / verify.ENVELOPE_FILE).write_text(json.dumps(env, indent=1, ensure_ascii=False) + "\n")
-    return report(d)
+    (d / verify.ENVELOPE_FILE).write_text(env_text)
+    return _print_receipt(r)
 
 
-def report(d):
-    r = verify.verify_submission_dir(d)
+def _print_receipt(r):
     if r["passed"]:
         res = r["resources"]
         print(f"passed: T-count {res['t_count']}, T-depth {res['t_depth']}, ancillas {res['ancillas']}, "
@@ -75,6 +90,10 @@ def report(d):
         return 0
     print(f"FAILED: {r['reason']}")
     return 1
+
+
+def report(d):
+    return _print_receipt(verify.verify_submission_dir(d))
 
 
 def cmd_verify(args):
@@ -86,30 +105,49 @@ def cmd_format(args):
                            "--base", args.base, "--fix"]).returncode
 
 
+def _uncommitted_submissions(root):
+    proc = subprocess.run(
+        ["git", "-C", str(root), "status", "--porcelain", "--", "submissions/"],
+        capture_output=True, text=True, check=False,
+    )
+    if proc.returncode != 0:
+        return []
+    return [line for line in proc.stdout.splitlines() if line.strip()]
+
+
 def cmd_preflight(args):
     import run_pr_checks
+    dirty = _uncommitted_submissions(ROOT)
+    if dirty:
+        print("FAILED: submissions/ has uncommitted or untracked changes:")
+        for line in dirty:
+            print(f"  {line}")
+        print("preflight diffs committed changes against --base; commit your submission on a branch first.")
+        return 1
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as body:
         body.write(args.body or "Local preflight.\n")
-    code = 0
-    if not args.offline:
-        code = run_pr_checks.main(["--root", str(ROOT), "--base", args.base, "--author", args.author.lstrip("@"),
-                                   "--pr-number", "0", "--repo", REPO, "--body-file", body.name])
-    else:
-        for name, script, extra in run_pr_checks.plan(argparse.Namespace(
-                root=str(ROOT), base=args.base, author=args.author.lstrip("@") or "unknown", pr_number=0, repo=REPO,
-                body_file=body.name)):
-            if name in ("duplicates", "authorship", "prose"):  # these need GitHub or the PR itself
-                continue
-            rc = subprocess.run([sys.executable, str(ROOT / "verify" / script), *extra], capture_output=True,
-                                text=True)
-            print(f"  {name:<20} {'ok' if rc.returncode == 0 else 'FAILED'}")
-            if rc.returncode:
-                print(rc.stdout[-2000:] + rc.stderr[-2000:])
-                code = 1
-    pathlib.Path(body.name).unlink(missing_ok=True)
-    out = pathlib.Path(tempfile.mkdtemp(prefix="synth-receipts-"))
-    code |= subprocess.run([sys.executable, str(ROOT / "verify" / "verify_changed.py"), "--root", str(ROOT),
-                            "--base", args.base, "--out-dir", str(out)]).returncode
+    try:
+        code = 0
+        if not args.offline:
+            code = run_pr_checks.main(["--root", str(ROOT), "--base", args.base, "--author", args.author.lstrip("@"),
+                                       "--pr-number", "0", "--repo", REPO, "--body-file", body.name])
+        else:
+            for name, script, extra in run_pr_checks.plan(argparse.Namespace(
+                    root=str(ROOT), base=args.base, author=args.author.lstrip("@") or "unknown", pr_number=0,
+                    repo=REPO, body_file=body.name)):
+                if name in ("duplicates", "authorship", "prose"):  # these need GitHub or the PR itself
+                    continue
+                rc = subprocess.run([sys.executable, str(ROOT / "verify" / script), *extra], capture_output=True,
+                                    text=True)
+                print(f"  {name:<20} {'ok' if rc.returncode == 0 else 'FAILED'}")
+                if rc.returncode:
+                    print(rc.stdout[-2000:] + rc.stderr[-2000:])
+                    code = 1
+    finally:
+        pathlib.Path(body.name).unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(prefix="synth-receipts-") as out:
+        code |= subprocess.run([sys.executable, str(ROOT / "verify" / "verify_changed.py"), "--root", str(ROOT),
+                                "--base", args.base, "--out-dir", out]).returncode
     return code
 
 

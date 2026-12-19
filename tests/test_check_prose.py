@@ -458,7 +458,8 @@ def test_bare_issue_reference_to_an_unlisted_repository_is_refused(tree, text):
 
 
 @pytest.mark.parametrize("text", ["fixed in qldpc-challenge#12067", "see unitaryfoundation/mitiq#3", "C# code",
-                                  "PR #4 and issue #18 here", "see https://github.com/quantumlib/Cirq/pull/1"])
+                                  "PR #4 and issue #18 here", "see https://github.com/quantumlib/Cirq/pull/1",
+                                  "compared run" + "#1 with experiment" + "#2"])
 def test_listed_and_local_references_pass(tree, text):
     assert problems_for(text, tree) == []
 

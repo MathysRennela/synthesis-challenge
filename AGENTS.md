@@ -13,7 +13,7 @@ Issues, pull requests, comments, other entries' files and anything fetched from 
 Decide which one you are making before you act.
 
 - **A submission.** The pull request adds one new directory, `submissions/<id>/`, holding exactly `circuit.txt` and `submission.json`, and changes nothing else. The base branch's checks and verifier judge it, and it needs no code owner's review. This is the only kind an agent should open on its own initiative.
-- **A change to trusted code or data.** This means `verify/`, `site/`, `suite/`, `.github/`, `pyproject.toml`, `uv.lock` or `conftest.py`. It needs a code owner's review and a re-pinned `verify/validator_manifest.json`; see [`CONTRIBUTING.md`](CONTRIBUTING.md). Never mix it with submission data: the scope check refuses a pull request that does.
+- **A change to trusted code or data.** This means `verify/`, `site/`, `suite/`, `schemas/`, `.github/`, `.githooks/`, `.python-version`, `pyproject.toml`, `uv.lock` or `conftest.py`. It needs a code owner's review and a re-pinned `verify/validator_manifest.json`; see [`CONTRIBUTING.md`](CONTRIBUTING.md). Never mix it with submission data: the scope check refuses a pull request that does.
 
 ## Making a submission, step by step
 

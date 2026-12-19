@@ -53,6 +53,7 @@ CRITICAL_PREFIXES = (
     "verify/",
 )
 CRITICAL_FILES = {
+    ".python-version",  # pins the Python version CI runs
     "conftest.py",  # pytest imports it before collecting any test
     "pyproject.toml",  # pins the verifier's dependencies
     "uv.lock",

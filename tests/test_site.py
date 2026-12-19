@@ -173,6 +173,7 @@ def test_rules_show_the_bar_as_a_percentage(built):
     out, board = built
     rules = (out / "rules.html").read_text()
     assert "at least 5%" in rules and "at least 0.05" not in rules
+    assert "<h2>T-depth</h2>" in rules and "submitted gate order" in rules
     assert "<p>.</p>" not in rules and ".." not in rules.split("Evolution times")[-1][:400]
 
 

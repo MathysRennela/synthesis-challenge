@@ -61,9 +61,13 @@ BASELINE_AUTHOR = "@mathysrennela"
 VARIANT_SLUG = {"trotter2-gridsynth": "term-ordered", "trotter2-gridsynth-grouped": "commuting-groups",
                 "trotter2-gridsynth-multirate": "multirate", "trotter2-gridsynth-fanout": "ancilla-fanout",
                 "trotter2-gridsynth-parity": "parity-ancillas"}
-VARIANT_TAG = {"trotter2-gridsynth": "trotter-product", "trotter2-gridsynth-grouped": "commuting-groups",
-               "trotter2-gridsynth-multirate": "commuting-groups", "trotter2-gridsynth-fanout": "commuting-groups",
-               "trotter2-gridsynth-parity": "commuting-groups"}
+VARIANT_TAGS = {
+    "trotter2-gridsynth": ["trotter-product"],
+    "trotter2-gridsynth-grouped": ["commuting-groups"],
+    "trotter2-gridsynth-multirate": ["commuting-groups", "multirate"],
+    "trotter2-gridsynth-fanout": ["commuting-groups", "control-fanout"],
+    "trotter2-gridsynth-parity": ["commuting-groups", "parity-ancillas"],
+}
 
 INV_1Q = {"H": "H", "X": "X", "Y": "Y", "Z": "Z", "S": "Sdg", "Sdg": "S", "T": "Tdg", "Tdg": "T"}
 
@@ -581,7 +585,7 @@ def envelope(task, suite, sid, variant, circuit_text, params, *, source_reposito
         "submission_id": sid,
         "authors": [BASELINE_AUTHOR],
         "baseline": True,
-        "method": {"name": "second-order Trotter + gridsynth (Ross-Selinger)", "tags": [VARIANT_TAG[variant]]},
+        "method": {"name": "second-order Trotter + gridsynth (Ross-Selinger)", "tags": list(VARIANT_TAGS[variant])},
         "recipe": {"script": "baselines/baselines.py", "variant": variant, "steps": params["steps"],
                    "rotation_precision": params["rotation_precision"],
                    **({"small_term_threshold": params["small_term_threshold"]}
