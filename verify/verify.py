@@ -64,7 +64,7 @@ TASKS_DIR = SUITE_DIR / "tasks"
 CHALLENGE_ID = "ft.block-synthesis"
 CIRCUIT_FILE = "circuit.txt"
 ENVELOPE_FILE = "submission.json"
-CIRCUIT_MAGIC = "synthesis-circuit 1"
+CIRCUIT_MAGIC = "synthesis-circuit 2"
 ALLOWED_1Q = {"H", "S", "Sdg", "X", "Y", "Z", "T", "Tdg"}
 ALLOWED_2Q = {"CNOT", "CZ"}
 ALLOWED_GATES = ALLOWED_1Q | ALLOWED_2Q
@@ -79,8 +79,15 @@ TASK_ID_RE = re.compile(r"[a-z0-9][a-z0-9.-]{0,199}")
 # A GitHub handle with its "@": 1-39 letters, digits or single hyphens, no leading or trailing hyphen.
 AUTHOR_RE = re.compile(r"@[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}")
 _INDEX = r"(0|[1-9][0-9]{0,2})"
-GATE_1Q_RE = re.compile(r"(H|S|Sdg|X|Y|Z|T|Tdg) " + _INDEX)
+# One letter per single-qubit gate; a lowercase letter is the inverse of its capital.
+GATE_LETTER = {"H": "H", "S": "S", "Sdg": "s", "X": "X", "Y": "Y", "Z": "Z", "T": "T", "Tdg": "t"}
+LETTER_GATE = {v: k for k, v in GATE_LETTER.items()}
+RUN_RE = re.compile(_INDEX + r" ([HSsXYZTt]+)")
 GATE_2Q_RE = re.compile(r"(CNOT|CZ) " + _INDEX + " " + _INDEX)
+# Gates a parse may expand to before any task cap is known: above every task's
+# gate cap, and small enough that a hostile file cannot make the parser build
+# millions of gate objects.
+MAX_PARSED_GATES = 1_000_000
 QUBITS_RE = re.compile(r"qubits " + _INDEX)
 
 INV_S2 = 1.0 / math.sqrt(2.0)
@@ -179,12 +186,26 @@ def parse_strict_json(raw: bytes, what: str = ENVELOPE_FILE, max_bytes: int = MA
 
 
 def parse_circuit_text(raw: bytes):
-    """Parse circuit.txt under its strict grammar.
+    """Parse circuit.txt, accepting only its one canonical spelling.
+
+    The body has two kinds of line. A run line "<q> <letters>" is a maximal run
+    of single-qubit gates on qubit q, one letter per gate in order (H S s X Y Z
+    T t, lowercase for the inverse). A gate line "CNOT c t" or "CZ a b" is a
+    two-qubit gate; CZ, being symmetric, lists the smaller qubit first. Each
+    run sits directly before the next two-qubit gate on its qubit, in that
+    gate's operand order; runs with no later two-qubit gate come last, in
+    ascending qubit order. Two-qubit gates keep their submitted order.
+
+    Single-qubit gates on different qubits commute, and T-depth, the dense-op
+    count and every other resource figure depend only on each qubit's own gate
+    sequence and the order of the two-qubit gates. So the canonical placement
+    loses nothing, and circuits that differ only in how those gates interleave
+    have the same text. A file is accepted only if writing back what was
+    parsed reproduces it byte for byte, so no second spelling can exist.
 
     Returns {"task_id", "n_qubits", "gates"} with gates as [name, q] or
-    [name, q0, q1]. Raises ValueError naming the first offending line. Bounds
-    on qubit indices, the gate cap and the dense-op cap are checked later,
-    against the task.
+    [name, q0, q1]. Raises ValueError naming the first offending line. The
+    gate cap and the dense-op cap are checked later, against the task.
     """
     if len(raw) > MAX_CIRCUIT_BYTES:
         raise ValueError(f"{CIRCUIT_FILE} is {len(raw)} bytes, over the {MAX_CIRCUIT_BYTES}-byte cap")
@@ -194,7 +215,8 @@ def parse_circuit_text(raw: bytes):
         raise ValueError(f"{CIRCUIT_FILE} must use LF line endings")
     if not raw.endswith(b"\n"):
         raise ValueError(f"{CIRCUIT_FILE} must end with a newline")
-    lines = raw[:-1].decode("ascii").split("\n")
+    text = raw.decode("ascii")
+    lines = text[:-1].split("\n")
     if len(lines) < 3:
         raise ValueError(f"{CIRCUIT_FILE} needs the three header lines")
     if lines[0] != CIRCUIT_MAGIC:
@@ -204,18 +226,36 @@ def parse_circuit_text(raw: bytes):
     m = QUBITS_RE.fullmatch(lines[2])
     if not m:
         raise ValueError("line 3: expected 'qubits <count>'")
+    n_qubits = int(m.group(1))
     gates = []
     for i, line in enumerate(lines[3:], start=4):
-        g = GATE_1Q_RE.fullmatch(line)
+        g = RUN_RE.fullmatch(line)
         if g:
-            gates.append([g.group(1), int(g.group(2))])
+            q = int(g.group(1))
+            if q >= n_qubits:
+                raise ValueError(f"line {i}: qubit {q} is not below the qubit count {n_qubits}")
+            if len(gates) + len(g.group(2)) > MAX_PARSED_GATES:
+                raise ValueError(f"line {i}: more than {MAX_PARSED_GATES} gates")
+            gates.extend([LETTER_GATE[c], q] for c in g.group(2))
             continue
         g = GATE_2Q_RE.fullmatch(line)
         if g:
-            gates.append([g.group(1), int(g.group(2)), int(g.group(3))])
+            a, b = int(g.group(2)), int(g.group(3))
+            if a >= n_qubits or b >= n_qubits or a == b:
+                raise ValueError(f"line {i}: invalid two-qubit targets ({a}, {b})")
+            if len(gates) + 1 > MAX_PARSED_GATES:
+                raise ValueError(f"line {i}: more than {MAX_PARSED_GATES} gates")
+            gates.append([g.group(1), a, b])
             continue
-        raise ValueError(f"line {i}: not a gate of the pinned set in canonical spelling: {line[:40]!r}")
-    return {"task_id": lines[1][5:], "n_qubits": int(m.group(1)), "gates": gates}
+        raise ValueError(f"line {i}: neither a run of pinned single-qubit gates nor a two-qubit gate: {line[:40]!r}")
+    canonical = dumps_circuit(lines[1][5:], n_qubits, gates)
+    if canonical != text:
+        want = canonical.split("\n")
+        i = next(k for k, (x, y) in enumerate(zip(lines + [""], want)) if x != y) + 1
+        raise ValueError(f"line {i}: not in canonical form (each run is maximal and sits directly before the next "
+                         "two-qubit gate on its qubit, in operand order, with the rest last by qubit; CZ lists the "
+                         f"smaller qubit first); expected {want[i - 1][:40]!r}")
+    return {"task_id": lines[1][5:], "n_qubits": n_qubits, "gates": gates}
 
 
 def _is_index(x):
@@ -223,15 +263,34 @@ def _is_index(x):
 
 
 def dumps_circuit(task_id: str, n_qubits: int, gates) -> str:
-    """The one valid spelling of a circuit as circuit.txt. Raises ValueError on a malformed gate."""
+    """The canonical circuit.txt for a gate list. Raises ValueError on a malformed gate.
+
+    The text may order single-qubit gates differently from `gates` (see
+    parse_circuit_text); the unitary and every resource figure are the same.
+    """
     if not (isinstance(task_id, str) and TASK_ID_RE.fullmatch(task_id)) or not _is_index(n_qubits):
         raise ValueError("dumps_circuit: malformed task id or qubit count")
+    pending = {}
+    out = []
     for g in gates:
         name, qs = g[0], list(g[1:])
         arity = 1 if name in ALLOWED_1Q else 2 if name in ALLOWED_2Q else 0
         if len(qs) != arity or not all(_is_index(q) and q < n_qubits for q in qs) or len(set(qs)) != len(qs):
             raise ValueError(f"dumps_circuit: malformed gate {g!r}")
-    body = "".join(" ".join(str(x) for x in g) + "\n" for g in gates)
+        if arity == 1:
+            pending.setdefault(qs[0], []).append(GATE_LETTER[name])
+            continue
+        a, b = qs
+        if name == "CZ" and a > b:
+            a, b = b, a
+        for q in (a, b):
+            if pending.get(q):
+                out.append(f"{q} {''.join(pending.pop(q))}")
+        out.append(f"{name} {a} {b}")
+    for q in sorted(pending):
+        if pending[q]:
+            out.append(f"{q} {''.join(pending[q])}")
+    body = "".join(line + "\n" for line in out)
     return f"{CIRCUIT_MAGIC}\ntask {task_id}\nqubits {n_qubits}\n{body}"
 
 

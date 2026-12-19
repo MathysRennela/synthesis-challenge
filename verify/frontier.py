@@ -3,23 +3,27 @@
 Every comparison is exact integer arithmetic on (t_count, t_depth, ancillas).
 
 - A **valid entry** passed the verifier.
-- A **frontier entry** is a valid entry that no other listed entry (baseline or
-  valid submission) strictly dominates. Exact ties are co-leaders.
-- A **find** Pareto-dominates (<= on all three objectives) at least one point of
-  the current Find-frontier and either cuts T-count or T-depth by at least the
-  find bar against that point, or strictly reduces ancillas.
+- A **record** is a valid entry on its task's Pareto frontier: no other listed
+  entry (baseline or valid submission) strictly dominates it. Exact ties are
+  co-records. A record loses that status when a later entry beats it.
+- An entry is **board-advancing** if it was a record when it merged and did not
+  merely tie an earlier entry, so it moved the Pareto frontier. This is an
+  event, not a level: the flag stays after the entry is beaten.
+- A **significant record** Pareto-dominates (<= on all three objectives) at least one point of
+  the current significance frontier and either cuts T-count or T-depth by at least the
+  significance bar against that point, or strictly reduces ancillas.
 
-The Find-frontier is the Pareto frontier of the pinned baselines plus the
-accepted finds so far. Intermediate frontier entries never join it, so a chain
-of sub-bar edits cannot ratchet the bar. Find status depends on the order of
+The significance frontier is the Pareto frontier of the pinned baselines plus the
+accepted significant records so far. Intermediate records never join it, so a chain
+of sub-bar edits cannot ratchet the bar. Significance depends on the order of
 judgment, so `replay` judges merged submissions one at a time in merge order.
-A find label computed at PR time is provisional.
+A significant record label computed at PR time is provisional.
 
 Board structure: within a task, the boards are nested cells
 `ancillas <= k`, one for each k from 0 to the task's ancilla cap. Each cell
 shows the Pareto frontier of its entries, sorted by T-count. Since ancillas are
 a frontier axis, a cell's frontier is always a subset of the task's frontier.
-Cells are a view only: finds are judged once per task, and a find records every
+Cells are a view only: significant records are judged once per task, and a significant record records every
 axis on which it clears the bar (`advances_by`).
 """
 
@@ -38,9 +42,9 @@ def vector(entry: dict):
 
 
 def exact_bar(bar):
-    """The find bar as an exact Fraction. A float is refused: 0.05 is not exactly 1/20."""
+    """The significance bar as an exact Fraction. A float is refused: 0.05 is not exactly 1/20."""
     if isinstance(bar, float):
-        raise TypeError("the find bar must be exact: pass a string such as \"0.05\" or a Fraction, not a float")
+        raise TypeError("the significance bar must be exact: pass a string such as \"0.05\" or a Fraction, not a float")
     return Fraction(bar)
 
 
@@ -67,7 +71,7 @@ def _cuts_by_bar(new: int, old: int, bar: Fraction) -> bool:
 
 
 def _cleared_axes(new, old, bar: Fraction):
-    """Axes on which `new` clears the find bar against `old`, assuming new weakly dominates old."""
+    """Axes on which `new` clears the significance bar against `old`, assuming new weakly dominates old."""
     t_new, d_new, a_new = new
     t_old, d_old, a_old = old
     axes = []
@@ -80,22 +84,22 @@ def _cleared_axes(new, old, bar: Fraction):
     return axes
 
 
-def find_verdict(candidate: dict, find_frontier, bar: Fraction):
-    """Judge a candidate against the Find-frontier.
+def significance_verdict(candidate: dict, significance_frontier, bar: Fraction):
+    """Judge a candidate against the significance frontier.
 
-    Returns {"is_find", "witness", "reason", "advances_by", "witnesses"}.
+    Returns {"is_significant", "witness", "reason", "advances_by", "witnesses"}.
     `advances_by` lists, in OBJECTIVES order, every axis on which the candidate
-    clears the bar against some Find-frontier point it weakly dominates;
+    clears the bar against some significance frontier point it weakly dominates;
     `witnesses` maps each of those axes to the first such point, so every listed
     axis has its own supporting point. `witness` is the point that clears the
     most axes (the first one on a tie), and `reason` gives its first cleared axis.
     """
     bar = exact_bar(bar)
     if not candidate.get("passed"):
-        return {"is_find": False, "witness": None, "reason": "not a valid entry", "advances_by": []}
+        return {"is_significant": False, "witness": None, "reason": "not a valid entry", "advances_by": []}
     new = vector(candidate)
     witness, reason, best, witnesses = None, None, 0, {}
-    for point in find_frontier:
+    for point in significance_frontier:
         old = vector(point)
         if not weakly_dominates(new, old):
             continue
@@ -106,17 +110,17 @@ def find_verdict(candidate: dict, find_frontier, bar: Fraction):
         for a, _ in axes:
             witnesses.setdefault(a, pid)
     if witness is None:
-        return {"is_find": False, "witness": None, "advances_by": [], "witnesses": {},
-                "reason": "does not clear the find bar against any Find-frontier point"}
-    return {"is_find": True, "witness": witness, "reason": reason,
+        return {"is_significant": False, "witness": None, "advances_by": [], "witnesses": {},
+                "reason": "does not clear the significance bar against any significance frontier point"}
+    return {"is_significant": True, "witness": witness, "reason": reason,
             "advances_by": [a for a in OBJECTIVES if a in witnesses],
             "witnesses": {a: witnesses[a] for a in OBJECTIVES if a in witnesses}}
 
 
-def find_witness(candidate: dict, find_frontier, bar: Fraction):
-    """Return (is_find, witness_id, reason) for a passed candidate."""
-    v = find_verdict(candidate, find_frontier, bar)
-    return v["is_find"], v["witness"], v["reason"]
+def significance_witness(candidate: dict, significance_frontier, bar: Fraction):
+    """Return (is_significant, witness_id, reason) for a passed candidate."""
+    v = significance_verdict(candidate, significance_frontier, bar)
+    return v["is_significant"], v["witness"], v["reason"]
 
 
 def board_order(entries):
@@ -135,17 +139,30 @@ def cell_frontiers(entries, max_ancillas: int):
             for k in range(max_ancillas + 1)}
 
 
+def board_advancing(entry, listed):
+    """True if `entry` moves the Pareto frontier of `listed`: nothing there weakly dominates it.
+
+    An exact tie with a listed entry is weakly dominated, so a co-record joins
+    the frontier without advancing it.
+    """
+    v = vector(entry)
+    return not any(weakly_dominates(vector(e), v) for e in listed)
+
+
 def replay(baselines, merged, bar):
     """Judge merged submissions for one task in merge order.
 
     `baselines` are the pinned baseline receipts. `merged` are submission
     receipts in merge order. Submission ids must be unique across both, since
     levels are keyed by them; a duplicate raises ValueError. Returns
-    (levels, find_frontier), where `levels`
-    maps submission_id to {"level", "find_witness", "find_reason", "advances_by"} and
-    "level" is one of "invalid", "valid", "frontier" or "find". A find keeps
-    its level even if later entries beat it; "frontier" is computed on the
-    final state of the board.
+    (levels, significance_frontier), where `levels` maps submission_id to
+    {"level", "board_advancing", "significance_witness", "reason", "advances_by"}
+    and "level" is one of "invalid", "valid", "record" or "significant_record".
+    A significant record keeps its level, and a board-advancing entry its flag,
+    even if later entries beat it; "record" is computed on the final state of
+    the board. Only a scored task has significant records: an entry whose
+    receipt gives another task_role (the smoke task) is judged for validity
+    and the frontier, never as a significant record.
     """
     ids = [e.get("submission_id") for e in list(baselines) + list(merged)]
     if any(not isinstance(i, str) for i in ids):
@@ -155,22 +172,32 @@ def replay(baselines, merged, bar):
         raise ValueError(f"duplicate submission_id in replay: {dups}")
     bar = exact_bar(bar)
     accepted = [b for b in baselines if b.get("passed")]
+    listed_so_far = list(accepted)
     levels = {}
     for entry in merged:
         sid = entry["submission_id"]
         if not entry.get("passed"):
-            levels[sid] = {"level": "invalid", "find_witness": None, "find_reason": None, "advances_by": []}
+            levels[sid] = {"level": "invalid", "board_advancing": False, "significance_witness": None,
+                           "reason": None, "advances_by": []}
             continue
-        v = find_verdict(entry, pareto_frontier(accepted), bar)
-        if v["is_find"]:
+        advancing = board_advancing(entry, listed_so_far)
+        listed_so_far.append(entry)
+        if entry.get("task_role", "scored") != "scored":
+            levels[sid] = {"level": "valid", "board_advancing": advancing, "significance_witness": None,
+                           "advances_by": [], "witnesses": {},
+                           "reason": f"no significant records on a {entry['task_role']} task"}
+            continue
+        v = significance_verdict(entry, pareto_frontier(accepted), bar)
+        if v["is_significant"]:
             accepted.append(entry)
-        levels[sid] = {"level": "find" if v["is_find"] else "valid", "find_witness": v["witness"],
-                       "find_reason": v["reason"], "advances_by": v["advances_by"], "witnesses": v["witnesses"]}
+        levels[sid] = {"level": "significant_record" if v["is_significant"] else "valid",
+                       "board_advancing": advancing, "significance_witness": v["witness"],
+                       "reason": v["reason"], "advances_by": v["advances_by"], "witnesses": v["witnesses"]}
 
     listed = [b for b in baselines if b.get("passed")] + [e for e in merged if e.get("passed")]
     on_frontier = {id(e) for e in pareto_frontier(listed)}
     for entry in merged:
         lv = levels[entry["submission_id"]]
         if lv["level"] == "valid" and id(entry) in on_frontier:
-            lv["level"] = "frontier"
+            lv["level"] = "record"
     return levels, pareto_frontier(accepted)

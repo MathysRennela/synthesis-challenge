@@ -16,10 +16,12 @@ Each fixture targets one cheating or failure mode:
   t_depth_reorder         the same unitary with T gates moved across a CNOT,
                           to check that T-depth follows submitted order
 
-Raw-byte fixtures (HOSTILE_BYTES) target the circuit.txt grammar:
-  blank_line, trailing_space, tab_separator, crlf, leading_zero,
-  lowercase_gate, unknown_gate, comment, extra_field, no_final_newline,
-  non_ascii, wrong_magic, missing_header, bad_qubit_count, oversized
+Raw-byte fixtures (HOSTILE_BYTES) target the circuit.txt grammar: generic
+defects (blank lines, stray whitespace, CRLF, leading zeros, unknown letters,
+empty runs, comments, a missing final newline, non-ASCII, a wrong header,
+out-of-range qubits, an oversized file, an expansion bomb) and second
+spellings of a valid circuit (a non-maximal run, a misplaced run, the wrong
+operand order, a reversed CZ, an unsorted tail), each refused as not canonical.
 Envelope fixtures (ENVELOPE_DEFECTS) target submission.json beside a valid circuit:
   wrong_submission_id, wrong_task, wrong_sha, wrong_artifact_path,
   duplicate_key, nan_constant, not_an_object
@@ -138,24 +140,37 @@ def t_depth_reorder(tid=SMOKE):
     return a, b
 
 
-HEADER = f"synthesis-circuit 1\ntask {SMOKE}\nqubits 4\n".encode()
+HEADER = f"synthesis-circuit 2\ntask {SMOKE}\nqubits 4\n".encode()
 
 HOSTILE_BYTES = {
-    "blank_line": (HEADER + b"H 0\n\nH 0\n", "line 5"),
-    "trailing_space": (HEADER + b"H 0 \n", "line 4"),
-    "tab_separator": (HEADER + b"H\t0\n", "line 4"),
-    "crlf": (HEADER.replace(b"\n", b"\r\n") + b"H 0\r\n", "LF line endings"),
-    "leading_zero": (HEADER + b"H 01\n", "line 4"),
-    "lowercase_gate": (HEADER + b"h 0\n", "line 4"),
-    "unknown_gate": (HEADER + b"Rz 0\n", "line 4"),
-    "comment": (HEADER + b"# a comment\nH 0\n", "line 4"),
-    "extra_field": (HEADER + b"H 0 1\n", "line 4"),
-    "no_final_newline": (HEADER + b"H 0", "end with a newline"),
-    "non_ascii": (HEADER + "H 0\nH \u2080\n".encode(), "ASCII"),
-    "wrong_magic": (HEADER.replace(b"circuit 1", b"circuit 2"), "line 1"),
-    "missing_header": (b"H 0\n", "three header lines"),
+    # Generic grammar defects.
+    "blank_line": (HEADER + b"0 H\n\nCNOT 0 1\n", "line 5"),
+    "trailing_space": (HEADER + b"0 H \n", "line 4"),
+    "tab_separator": (HEADER + b"0\tH\n", "line 4"),
+    "crlf": (HEADER.replace(b"\n", b"\r\n") + b"0 H\r\n", "LF line endings"),
+    "leading_zero": (HEADER + b"01 H\n", "line 4"),
+    "unknown_letter": (HEADER + b"0 HQ\n", "line 4"),
+    "gate_name_not_letter": (HEADER + b"0 Sdg\n", "line 4"),
+    "empty_run": (HEADER + b"0 \n", "line 4"),
+    "one_qubit_gate_v1_style": (HEADER + b"H 0\n", "line 4"),
+    "comment": (HEADER + b"# a comment\n0 H\n", "line 4"),
+    "extra_field": (HEADER + b"CNOT 0 1 2\n", "line 4"),
+    "no_final_newline": (HEADER + b"0 H", "end with a newline"),
+    "non_ascii": (HEADER + "0 H\n1 \u0124\n".encode(), "ASCII"),
+    "wrong_magic": (HEADER.replace(b"circuit 2", b"circuit 1"), "line 1"),
+    "missing_header": (b"0 H\n", "three header lines"),
     "bad_qubit_count": (HEADER.replace(b"qubits 4", b"qubits 04"), "line 3"),
-    "oversized": (b"H 0\n" * (verify.MAX_CIRCUIT_BYTES // 4 + 1), "byte cap"),
+    "qubit_out_of_range": (HEADER + b"4 H\n", "not below the qubit count"),
+    "two_qubit_self_target": (HEADER + b"CNOT 1 1\n", "invalid two-qubit targets"),
+    "oversized": (b"0 H\n" * (verify.MAX_CIRCUIT_BYTES // 4 + 1), "byte cap"),
+    "expansion_bomb": (HEADER + b"0 " + b"H" * (verify.MAX_PARSED_GATES + 1) + b"\n", "more than"),
+    # A second spelling of a valid circuit: each is refused as not canonical.
+    "non_maximal_run": (HEADER + b"0 H\n0 T\nCNOT 0 1\n", "canonical form"),
+    "tail_run_too_early": (HEADER + b"CNOT 0 1\n0 T\nCNOT 2 3\n", "canonical form"),
+    "operand_order": (HEADER + b"1 H\n0 T\nCNOT 0 1\n", "canonical form"),
+    "cz_reversed": (HEADER + b"CZ 1 0\n", "canonical form"),
+    "unsorted_tail": (HEADER + b"1 H\n0 T\n", "canonical form"),
+    "run_far_from_its_gate": (HEADER + b"0 H\nCNOT 2 3\nCNOT 0 1\n", "canonical form"),
 }
 
 # Each maps a valid envelope (dict) to (bytes written as submission.json, expected reason).
