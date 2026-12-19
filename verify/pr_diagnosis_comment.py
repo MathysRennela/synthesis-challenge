@@ -24,7 +24,7 @@ KEEP = re.compile(
     r"^(::error::|::warning::|"
     r"Repository checks:|"
     r"  [a-z ]+ +(ok|FAILED)\b|"
-    r"FAILED\b|FAIL[: ]|ok    |"
+    r"FAILED\b|FAIL[: ]|TIMEOUT[: ]|ok    |"
     r"  - \S|"
     r"  (submissions/|PR body:|commit [0-9a-f]+ message:|notes/|fieldnotes/)|"
     r"Submission PR |Authorship mismatch:|Prose check failed:|"

@@ -28,21 +28,54 @@ concurrency:
 jobs:
   tests:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: classify changed paths
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "data_only=false" >> "$GITHUB_OUTPUT"
+            echo "trusted_changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files=$(git diff --name-only --no-renames "origin/$BASE"...HEAD)
+          if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qv '^submissions/'; then
+            echo "data_only=true" >> "$GITHUB_OUTPUT"
+            echo "trusted_changed=false" >> "$GITHUB_OUTPUT"
+            echo "Submission-only PR: skipping Python self-tests (verified by the trusted checks job)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "data_only=false" >> "$GITHUB_OUTPUT"
+          if printf '%s\n' "$files" | grep -qE '^(verify/|schemas/|suite/|pyproject\.toml$|uv\.lock$|\.python-version$|conftest\.py$)'; then
+            echo "trusted_changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "trusted_changed=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: steps.scope.outputs.data_only != 'true'
         with:
           enable-cache: false
-      - run: uv sync --frozen --group dev
-      - run: uv run --frozen pytest -q
+      - name: run unit tests
+        if: steps.scope.outputs.data_only != 'true'
+        run: |
+          uv sync --frozen --group dev
+          uv run --frozen pytest -q
+      - name: compatibility sweep (all committed submissions under the PR verifier)
+        if: steps.scope.outputs.trusted_changed == 'true'
+        run: |
+          uv run --frozen --no-dev python verify/verify_changed.py --root . --all
 
   checks:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     permissions:
       contents: read
       pull-requests: read   # the duplicate check lists open pull requests
@@ -94,8 +127,28 @@ jobs:
         run: |
           if [ -f verify/verify_changed.py ]; then
             uv sync --frozen --no-dev
-            uv run --frozen --no-dev python verify/verify_changed.py --root ../submitted --base "origin/$BASE" \
-              --out-dir "$RUNNER_TEMP/receipts"
+            rc=0
+            for attempt in 1 2; do
+              set +e
+              timeout -s TERM 600 uv run --frozen --no-dev python verify/verify_changed.py --root ../submitted --base "origin/$BASE" \
+                --out-dir "$RUNNER_TEMP/receipts"
+              rc=$?
+              set -e
+              if [ "$rc" -eq 0 ]; then
+                exit 0
+              fi
+              if [ "$rc" -eq 124 ] || [ "$rc" -eq 143 ]; then
+                if [ "$attempt" -eq 1 ]; then
+                  echo "::warning::TIMEOUT: verifier interrupted by the CI time limit (attempt 1/2); rerunning once from trusted/"
+                  continue
+                fi
+                echo "::error::TIMEOUT: verifier hit the CI time limit twice (infrastructure failure, not an invalid entry)"
+                echo "### Verifier infrastructure timeout" >> "$GITHUB_STEP_SUMMARY"
+                echo "The verifier timed out on both attempts (exit $rc). This is an infrastructure problem, not a verdict that the submission is invalid; rerun the job." >> "$GITHUB_STEP_SUMMARY"
+                exit 1
+              fi
+              exit "$rc"
+            done
           elif [ -f verify/validator_manifest.json ]; then
             echo "::error::verify/verify_changed.py is missing from the trusted checkout"
             exit 1

@@ -559,16 +559,35 @@ def simulate_isometry(n_qubits: int, n_tgt: int, gates):
     return S, idx, {"fused_ops": len(ops), "dense_ops": dense_ops}
 
 
+_TARGET_UNITARY_CACHE = {}
+
+
 def target_unitary(task: dict) -> np.ndarray:
-    """Build exact target unitary U_target (with qubit 0 as control when controlled=True)."""
+    """Build exact target unitary U_target (with qubit 0 as control when controlled=True).
+
+    Cached in-process by exact Hamiltonian parameters (system_qubits, controlled,
+    t, terms) as a read-only array so batch verification computes expm(-iHt) once
+    per task.
+    """
+    key = (
+        int(task["system_qubits"]),
+        bool(task["controlled"]),
+        float(task["t"]),
+        tuple((p, float(c)) for p, c in task["terms"]),
+    )
+    cached = _TARGET_UNITARY_CACHE.get(key)
+    if cached is not None:
+        return cached
     H = hamiltonian_matrix(task["system_qubits"], task["terms"])
     U = expm(-1j * H * task["t"])
-    if not task["controlled"]:
-        return U
-    dim_sys = 1 << task["system_qubits"]
-    U_ctrl = np.eye(2 * dim_sys, dtype=np.complex128)
-    U_ctrl[dim_sys:, dim_sys:] = U
-    return U_ctrl
+    if task["controlled"]:
+        dim_sys = 1 << task["system_qubits"]
+        U_ctrl = np.eye(2 * dim_sys, dtype=np.complex128)
+        U_ctrl[dim_sys:, dim_sys:] = U
+        U = U_ctrl
+    U.setflags(write=False)
+    _TARGET_UNITARY_CACHE[key] = U
+    return U
 
 
 # Allowance for floating-point error in the eigenvalues behind the lower bound;

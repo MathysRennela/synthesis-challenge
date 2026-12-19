@@ -243,3 +243,29 @@ def test_the_checks_job_runs_only_trusted_code():
             assert "../submitted/" not in line.split("--root")[0], line
     assert "working-directory: submitted" in job.split("capture the PR body")[0]
     assert job.count("working-directory: trusted") >= 2
+    assert "for attempt in 1 2" in job and "124" in job
+    tests_job = text.split("\n  tests:\n", 1)[1].split("\n  checks:\n", 1)[0]
+    assert "data_only=true" in tests_job and "verify/verify_changed.py --root . --all" in tests_job
+
+
+@pytest.mark.skipif(H2_BASELINE is None, reason="needs baselines")
+def test_verify_changed_all_verifies_every_submission(pr_tree, capsys):
+    _add(pr_tree, "entry-one")
+    _add(pr_tree, "entry-two")
+    assert verify_changed.main(["--root", str(pr_tree), "--all"]) == 0
+    out = capsys.readouterr().out
+    assert "ok    entry-one" in out and "ok    entry-two" in out
+
+
+@pytest.mark.skipif(H2_BASELINE is None, reason="needs baselines")
+def test_verify_changed_timeout_exits_124_without_writing_invalid_receipt(pr_tree, tmp_path, monkeypatch, capsys):
+    import time
+    _add(pr_tree, "slow-entry")
+    monkeypatch.setattr(verify, "verify_submission_dir", lambda p: time.sleep(5))
+    out_dir = tmp_path / "receipts"
+    rc = verify_changed.main(["--root", str(pr_tree), "--base", "main", "--out-dir", str(out_dir),
+                              "--timeout-seconds", "0.05"])
+    out = capsys.readouterr().out
+    assert rc == verify_changed.TIMEOUT_EXIT_CODE
+    assert "TIMEOUT  slow-entry" in out and "not an invalid entry" in out
+    assert not (out_dir / "slow-entry.receipt.json").exists()
