@@ -53,7 +53,7 @@ def leaderboard_csv(board):
         r["authors"] = " ".join(r.get("authors", []))
         # A leading =, +, - or @ would be read as a formula by a spreadsheet.
         for k, v in r.items():
-            if isinstance(v, str) and v[:1] in ("=", "+", "-", "@"):
+            if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r"):
                 r[k] = "'" + v
         w.writerow(r)
     return buf.getvalue()

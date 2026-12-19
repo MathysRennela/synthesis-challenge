@@ -6,7 +6,6 @@ circuit; the envelope supplies only who submitted it, the declared method and
 provenance, which the pages label as such.
 """
 
-import json
 import pathlib
 import subprocess
 import sys
@@ -23,14 +22,18 @@ def _git_added_order(root: pathlib.Path):
     """Submission ids in the order their directories first appeared on this branch, oldest first.
 
     On main this is merge order: each submission arrives in its own merged PR.
+    Only main's first-parent history counts, so a PR branch's own commit dates,
+    which a contributor controls, never order anything; renames are not
+    followed, so a moved directory counts from when it appeared under its name.
+    Outside a git checkout (a test tree) the order is empty and ids sort by name;
+    a git failure inside a checkout fails the build.
     """
-    try:
-        out = subprocess.run(
-            ["git", "-C", str(root), "log", "--reverse", "--diff-filter=A", "--name-only", "--format=",
-             "--", "submissions/*/submission.json"],
-            check=True, capture_output=True, text=True).stdout
-    except (OSError, subprocess.CalledProcessError):
+    if not (root / ".git").exists():
         return []
+    out = subprocess.run(
+        ["git", "-C", str(root), "log", "--first-parent", "--diff-merges=first-parent", "--no-renames",
+         "--reverse", "--diff-filter=A", "--name-only", "--format=", "--", "submissions/*/submission.json"],
+        check=True, capture_output=True, text=True).stdout
     order = []
     for line in out.splitlines():
         parts = line.strip().split("/")
@@ -48,12 +51,15 @@ def load_board(root=ROOT):
     for d in sorted((root / "submissions").glob("*/")):
         if not (d / verify.ENVELOPE_FILE).is_file():
             continue
-        receipt = verify.verify_submission_dir(d)
-        try:
-            env = json.loads((d / verify.ENVELOPE_FILE).read_text())
-        except (OSError, ValueError):
-            env = {}
         sid = d.name
+        if not verify.SUBMISSION_ID_RE.fullmatch(sid):
+            continue  # never mergeable, and its name would break links
+        receipt = verify.verify_submission_dir(d)
+        raw = verify._read_regular(d / verify.ENVELOPE_FILE, verify.MAX_ENVELOPE_BYTES, verify.ENVELOPE_FILE)
+        try:
+            env = {} if isinstance(raw, str) else verify.parse_strict_json(raw)
+        except (ValueError, RecursionError):
+            env = {}
         env = env if isinstance(env, dict) else {}
         # A submission rejected before its task was loaded still belongs on that
         # task's page, as invalid: take the task it declares, if it is a known one.
@@ -71,6 +77,10 @@ def load_board(root=ROOT):
             "task_id": task_id,
         }
 
+    missing = sorted(s for s in baseline_ids if s not in entries or not entries[s]["receipt"].get("passed"))
+    if missing:
+        raise ValueError(f"baselines missing or failing verification: {missing}; the board would have no "
+                         "significance frontier")
     order = {s: i for i, s in enumerate(_git_added_order(root))}
     merged_ids = sorted((s for s in entries if not entries[s]["baseline"]),
                         key=lambda s: (order.get(s, len(order)), s))

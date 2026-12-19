@@ -8,6 +8,7 @@ import pytest
 
 import baselines
 import build
+import site_data
 import verify
 from test_verifier import SMOKE, valid_envelope
 
@@ -29,8 +30,21 @@ def add(root, sid, circuit, authors=("@someone",), tamper=False):
     (d / "submission.json").write_text(json.dumps(env, indent=1) + "\n")
 
 
+def no_baselines():
+    """The suite without its baseline list, for synthetic trees that hold no baselines."""
+    real = verify.load_suite()
+    return pytest.MonkeyPatch.context(), dict(real, baselines=[])
+
+
 @pytest.fixture(scope="module")
 def built(tmp_path_factory, smoke_circuit):
+    ctx, suite = no_baselines()
+    with ctx as mp:  # patched for this build only, never for the other tests
+        mp.setattr(verify, "load_suite", lambda: suite)
+        return _built(tmp_path_factory, smoke_circuit)
+
+
+def _built(tmp_path_factory, smoke_circuit):
     root = tmp_path_factory.mktemp("repo")
     add(root, "alpha-entry", smoke_circuit)
     add(root, "evil-entry", smoke_circuit, authors=("<script>alert(1)</script>", "=cmd|' /C calc'!A0"))
@@ -99,9 +113,57 @@ def test_pages_stay_small(built):
         assert p.stat().st_size < 200_000, p
 
 
-def test_a_build_outside_git_falls_back_to_id_order(tmp_path, smoke_circuit):
+def test_a_build_outside_git_falls_back_to_id_order(tmp_path, smoke_circuit, monkeypatch):
+    monkeypatch.setattr(verify, "load_suite", lambda s=no_baselines()[1]: s)
     root = tmp_path / "repo"
     add(root, "beta-entry", smoke_circuit)
     add(root, "alpha-entry", smoke_circuit)
     board = build.build(tmp_path / "site", root=root)
     assert board["merged_order"] == ["alpha-entry", "beta-entry"]
+
+
+def test_the_build_fails_without_its_baselines(tmp_path, smoke_circuit):
+    root = tmp_path / "repo"
+    add(root, "alpha-entry", smoke_circuit)
+    with pytest.raises(ValueError, match="baselines missing"):
+        build.build(tmp_path / "site", root=root)
+
+
+def test_merge_order_follows_main_not_branch_commit_dates(tmp_path, smoke_circuit, monkeypatch):
+    import subprocess
+    monkeypatch.setattr(verify, "load_suite", lambda s=no_baselines()[1]: s)
+    root = tmp_path / "repo"
+    root.mkdir()
+    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.org", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@example.org", "HOME": str(tmp_path), "PATH": __import__("os").environ["PATH"]}
+    def git(*a, date=None):
+        e = dict(env, **({"GIT_COMMITTER_DATE": date, "GIT_AUTHOR_DATE": date} if date else {}))
+        subprocess.run(["git", "-C", str(root), *a], check=True, capture_output=True, env=e)
+    git("init", "-q", "-b", "main")
+    git("commit", "-q", "--allow-empty", "-m", "start", date="2026-01-01T00:00:00")
+    git("checkout", "-q", "-b", "pr2")
+    add(root, "late-entry", smoke_circuit)
+    git("add", "-A")
+    git("commit", "-q", "-m", "backdated", date="2026-01-02T00:00:00")  # a date the contributor chose
+    git("checkout", "-q", "main")
+    add(root, "first-entry", smoke_circuit)
+    git("add", "-A")
+    git("commit", "-q", "-m", "first", date="2026-02-01T00:00:00")
+    git("merge", "-q", "--no-ff", "pr2", "-m", "merge pr2", date="2026-03-01T00:00:00")
+    board = site_data.load_board(root)
+    assert board["merged_order"] == ["first-entry", "late-entry"]
+
+
+def test_a_malformed_but_accepted_envelope_does_not_break_the_build(tmp_path, smoke_circuit, monkeypatch):
+    monkeypatch.setattr(verify, "load_suite", lambda s=no_baselines()[1]: s)
+    root = tmp_path / "repo"
+    add(root, "odd-tags", smoke_circuit)
+    p = root / "submissions" / "odd-tags" / "submission.json"
+    env = json.loads(p.read_text()); env["method"] = {"name": "m", "tags": 5}
+    p.write_text(json.dumps(env) + "\n")
+    (root / "submissions" / "deep").mkdir()
+    (root / "submissions" / "deep" / "submission.json").write_text("[" * 100000 + "]" * 100000)
+    (root / "submissions" / "deep" / "circuit.txt").write_text("x\n")
+    board = build.build(tmp_path / "site", root=root)
+    assert board["entries"]["odd-tags"]["receipt"]["passed"]
+    assert board["entries"]["deep"]["level"] == "invalid"

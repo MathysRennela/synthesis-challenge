@@ -27,6 +27,8 @@ def num(v):
 
 def level_chip(e):
     if e["baseline"]:
+        if e["level"] == "invalid":
+            return "<span class='lvl baseline'>baseline</span> <span class='lvl invalid'>invalid</span>"
         return "<span class='lvl baseline'>baseline</span>" + (
             " <span class='lvl record'>record</span>" if e["level"] == "record" else "")
     return f"<span class='lvl {esc(e['level'])}'>{esc(LEVEL_TEXT[e['level']])}</span>" + (
@@ -180,11 +182,12 @@ def entry_page(board, sid):
                  f"<dt>Reason</dt><dd>{esc(sig.get('reason') or '-')}</dd></dl>")
     authors = env.get("authors") if isinstance(env.get("authors"), list) else []
     method = env.get("method") if isinstance(env.get("method"), dict) else {}
+    tags = method.get("tags") if isinstance(method.get("tags"), list) else []
     prov = env.get("provenance") if isinstance(env.get("provenance"), dict) else {}
     P.append("<h2>Declared by the submitter</h2><dl class=facts>"
              f"<dt>Authors</dt><dd>{authors_html([str(a) for a in authors])}</dd>"
              f"<dt>Method</dt><dd>{esc(method.get('name', '-'))}</dd>"
-             f"<dt>Tags</dt><dd>{esc(', '.join(str(t) for t in method.get('tags', []) or []))}</dd>")
+             f"<dt>Tags</dt><dd>{esc(', '.join(str(t) for t in tags))}</dd>")
     src = prov.get("source_repository")
     if isinstance(src, str):
         try:
