@@ -58,6 +58,12 @@ def all_submission_ids(root):
 
 def _install_timeout_handlers(timeout_seconds):
     def _on_signal(signum, _frame):
+        # Ignore further signals first: `timeout` signals the child and then its
+        # process group, and `uv run` forwards, so a second SIGTERM is normal and
+        # must not interrupt the except/finally blocks that report the timeout.
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        if hasattr(signal, "SIGALRM"):
+            signal.signal(signal.SIGALRM, signal.SIG_IGN)
         raise _VerifyTimeout(f"interrupted by signal {signum}")
 
     prev_term = signal.getsignal(signal.SIGTERM)

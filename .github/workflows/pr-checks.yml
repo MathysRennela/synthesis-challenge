@@ -130,14 +130,15 @@ jobs:
             rc=0
             for attempt in 1 2; do
               set +e
-              timeout -s TERM 600 uv run --frozen --no-dev python verify/verify_changed.py --root ../submitted --base "origin/$BASE" \
+              timeout -s TERM -k 30 600 uv run --frozen --no-dev python verify/verify_changed.py --root ../submitted --base "origin/$BASE" \
                 --out-dir "$RUNNER_TEMP/receipts"
               rc=$?
               set -e
               if [ "$rc" -eq 0 ]; then
                 exit 0
               fi
-              if [ "$rc" -eq 124 ] || [ "$rc" -eq 143 ]; then
+              # 124/143: TERM at the limit; 137: KILL 30 s later, when TERM went unheeded
+              if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ] || [ "$rc" -eq 143 ]; then
                 if [ "$attempt" -eq 1 ]; then
                   echo "::warning::TIMEOUT: verifier interrupted by the CI time limit (attempt 1/2); rerunning once from trusted/"
                   continue

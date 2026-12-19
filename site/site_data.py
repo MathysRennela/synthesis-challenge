@@ -9,9 +9,11 @@ provenance, which the pages label as such.
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timezone
 import hashlib
+from importlib.metadata import version
 import json
 import os
 import pathlib
+import platform
 import subprocess
 import sys
 import tempfile
@@ -33,12 +35,16 @@ def _git_submission_history(root: pathlib.Path):
     """Return (order, times) from main's first-parent git history.
 
     `order` is submission ids in the order their directories first appeared on
-    this branch, oldest first. `times` maps each submission id to
-    {"merged_at": ..., "circuit_changed_at": ...} as ISO 8601 UTC Z strings,
-    where `merged_at` is the first-parent commit time on this branch (clamped
-    non-decreasing against clock skew) and `circuit_changed_at` is the latest
-    commit touching `submissions/<id>/circuit.txt` reachable from that merge
-    commit (clamped to <= `merged_at`).
+    this branch, oldest first. On main this is merge order: each submission
+    arrives in its own merged PR. `times` maps each submission id to
+    {"merged_at": ...}, the first-parent commit time on this branch as an
+    ISO 8601 UTC Z string, clamped non-decreasing against clock skew.
+
+    Only main's first-parent history counts, so a PR branch's own commit dates,
+    which a contributor controls, never order or time anything. For that reason
+    no `circuit_changed_at` is derived from git: the replay stays untimed until
+    a source the contributor cannot write exists. Renames are not followed, so a
+    moved directory counts from when it appeared under its name.
 
     Outside a git checkout (a test tree) both are empty and ids sort by name;
     a git failure inside a checkout fails the build.
@@ -47,41 +53,27 @@ def _git_submission_history(root: pathlib.Path):
         return [], {}
     out = subprocess.run(
         ["git", "-C", str(root), "log", "--first-parent", "--diff-merges=first-parent", "--no-renames",
-         "--reverse", "--diff-filter=A", "--name-only", "--format=COMMIT %H %cI", "--", "submissions/*/submission.json"],
+         "--reverse", "--diff-filter=A", "--name-only", "--format=COMMIT %cI", "--", "submissions/*/submission.json"],
         check=True, capture_output=True, text=True).stdout
     order = []
-    commit_of = {}
-    merged_raw = {}
-    cur_sha, cur_time = None, None
+    times = {}
+    cur_time = None
+    prev_merged = None
     for line in out.splitlines():
         s = line.strip()
         if not s:
             continue
         if s.startswith("COMMIT "):
-            _, cur_sha, cur_time = s.split(" ", 2)
+            cur_time = _to_utc_z(s.split(" ", 1)[1])
+            if prev_merged is not None and cur_time < prev_merged:
+                cur_time = prev_merged
+            prev_merged = cur_time
             continue
         parts = s.split("/")
-        if len(parts) == 3 and parts[0] == "submissions" and parts[1] not in commit_of:
+        if len(parts) == 3 and parts[0] == "submissions" and parts[1] not in times:
             sid = parts[1]
             order.append(sid)
-            commit_of[sid] = cur_sha
-            merged_raw[sid] = _to_utc_z(cur_time)
-
-    times = {}
-    prev_merged = None
-    for sid in order:
-        m_at = merged_raw[sid]
-        if prev_merged is not None and m_at < prev_merged:
-            m_at = prev_merged
-        prev_merged = m_at
-        sha = commit_of[sid]
-        c_out = subprocess.run(
-            ["git", "-C", str(root), "log", "-1", "--format=%cI", sha, "--", f"submissions/{sid}/circuit.txt"],
-            check=True, capture_output=True, text=True).stdout.strip()
-        c_at = _to_utc_z(c_out) if c_out else m_at
-        if c_at > m_at:
-            c_at = m_at
-        times[sid] = {"merged_at": m_at, "circuit_changed_at": c_at}
+            times[sid] = {"merged_at": cur_time}
     return order, times
 
 
@@ -90,28 +82,61 @@ def _git_added_order(root: pathlib.Path):
     return order
 
 
-def _receipt_cache_key(d: pathlib.Path, sid: str, vhashes: dict):
-    """Content-addressed cache key for one submission directory, or None if not regular files."""
+def _memo_environment(root: pathlib.Path) -> dict:
+    """What, beyond the verifier files, can change a receipt: the lockfile and the runtime that ran it."""
+    lock = root / "uv.lock"
+    if not lock.is_file():
+        lock = ROOT / "uv.lock"
+    return {
+        "uv_lock_sha256": verify.sha256_file(lock) if lock.is_file() else None,
+        "python": platform.python_version(),
+        "machine": platform.machine(),
+        "numpy": version("numpy"),
+        "scipy": version("scipy"),
+    }
+
+
+def _receipt_cache_key(d: pathlib.Path, sid: str, vhashes: dict, menv: dict):
+    """Content-addressed cache key for one submission directory, or None if not regular files.
+
+    Returns (key, circuit_sha256).
+    """
     circ = d / verify.CIRCUIT_FILE
     env = d / verify.ENVELOPE_FILE
     if d.is_symlink() or circ.is_symlink() or env.is_symlink() or not circ.is_file() or not env.is_file():
         return None
+    circuit_sha = verify.sha256_file(circ)
     payload = {
-        "v": 1,
+        "v": 2,
         "sid": sid,
-        "circuit_sha256": verify.sha256_file(circ),
+        "circuit_sha256": circuit_sha,
         "envelope_sha256": verify.sha256_file(env),
         "evaluator_sha256": vhashes,
+        "environment": menv,
     }
-    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest(), circuit_sha
 
 
-def _read_cached_receipt(cache_path: pathlib.Path):
+def _read_cached_receipt(cache_path: pathlib.Path, *, circuit_sha: str, vhashes: dict, menv: dict):
+    """A memoized receipt, or None unless it was computed for these exact inputs.
+
+    The key already covers them; the receipt's own hashes and environment are
+    checked as well, so a stale or misplaced memo file is never served.
+    """
     try:
         data = json.loads(cache_path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) and "passed" in data else None
     except (OSError, ValueError):
         return None
+    if not isinstance(data, dict) or "passed" not in data:
+        return None
+    if data.get("evaluator_sha256") != vhashes:
+        return None
+    if data.get("artifact_sha256") not in (None, circuit_sha):
+        return None
+    renv = data.get("environment")
+    if renv is not None and any(renv.get(k) != menv[k] for k in ("python", "machine", "numpy", "scipy")):
+        return None
+    return data
 
 
 def _write_cached_receipt(cache_path: pathlib.Path, receipt: dict):
@@ -119,7 +144,7 @@ def _write_cached_receipt(cache_path: pathlib.Path, receipt: dict):
     fd, tmp_name = tempfile.mkstemp(dir=str(cache_path.parent), prefix=".tmp-", suffix=".json")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(receipt, fh, indent=1, sort_keys=True)
+            json.dump(receipt, fh, indent=1)  # key order is what the pages render
             fh.write("\n")
         os.replace(tmp_name, cache_path)
     except OSError:
@@ -146,7 +171,8 @@ def load_board(root=ROOT, *, cache_dir=None, jobs=None):
     """Verify every submission under `root` and replay each task's levels, in merge order.
 
     `cache_dir` (or `$SYNTH_BOARD_CACHE`) enables content-addressed receipt
-    memoization keyed on each entry's files and the trusted verifier closure.
+    memoization keyed on each entry's files, the trusted verifier closure,
+    uv.lock and the Python, numpy and scipy versions.
     `jobs` controls multiprocessing (`1` = sequential, `0` = auto CPU count).
     """
     root = pathlib.Path(root)
@@ -158,6 +184,7 @@ def load_board(root=ROOT, *, cache_dir=None, jobs=None):
 
     suite = verify.load_suite()
     vhashes = verify.verifier_hashes()
+    menv = _memo_environment(root) if cache_dir is not None else None
     baseline_ids = set(suite["baselines"])
 
     candidates = []
@@ -174,11 +201,12 @@ def load_board(root=ROOT, *, cache_dir=None, jobs=None):
     to_verify = []
     for sid, d in candidates:
         if cache_dir is not None:
-            key = _receipt_cache_key(d, sid, vhashes)
-            if key is not None:
+            keyed = _receipt_cache_key(d, sid, vhashes, menv)
+            if keyed is not None:
+                key, circuit_sha = keyed
                 cp = cache_dir / f"{key}.json"
                 cache_paths[sid] = cp
-                hit = _read_cached_receipt(cp)
+                hit = _read_cached_receipt(cp, circuit_sha=circuit_sha, vhashes=vhashes, menv=menv)
                 if hit is not None:
                     receipts[sid] = hit
                     continue
@@ -235,7 +263,6 @@ def load_board(root=ROOT, *, cache_dir=None, jobs=None):
         entries[sid]["merge_index"] = i
         if sid in git_times:
             entries[sid]["merged_at"] = git_times[sid]["merged_at"]
-            entries[sid]["circuit_changed_at"] = git_times[sid]["circuit_changed_at"]
 
     bar = suite["significance_bar"]
     tasks = {}
@@ -244,21 +271,15 @@ def load_board(root=ROOT, *, cache_dir=None, jobs=None):
         task, _ = verify.load_task(tid)
         bases = [entries[s] for s in sorted(baseline_ids) if s in entries and entries[s]["task_id"] == tid]
         subs = [entries[s] for s in merged_ids if entries[s]["task_id"] == tid]
-        use_times = bool(subs) and all("merged_at" in e and "circuit_changed_at" in e for e in subs)
 
-        def as_entry(e, include_times=False):
+        def as_entry(e):
             r = dict(e["receipt"])
             r["submission_id"] = e["id"]
-            if include_times:
-                r["merged_at"] = e["merged_at"]
-                r["circuit_changed_at"] = e["circuit_changed_at"]
             return r
 
-        levels, sig_frontier = frontier.replay(
-            [as_entry(e) for e in bases],
-            [as_entry(e, include_times=use_times) for e in subs],
-            bar,
-        )
+        # Untimed replay: merge order alone decides what each entry is measured
+        # against, since no contributor-proof circuit_changed_at exists yet.
+        levels, sig_frontier = frontier.replay([as_entry(e) for e in bases], [as_entry(e) for e in subs], bar)
         listed = [as_entry(e) for e in bases + subs if e["receipt"].get("passed")]
         on_frontier = {e["submission_id"] for e in frontier.pareto_frontier(listed)}
         for e in bases:
