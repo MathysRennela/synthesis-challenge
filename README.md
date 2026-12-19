@@ -21,9 +21,9 @@ The task files are under [`suite/tasks/`](suite/tasks/), pinned by SHA-256 in `s
 
 ## What counts
 
-- **Valid:** the circuit uses only {H, S, Sdg, X, Y, Z, T, Tdg, CNOT, CZ}, stays within the task's qubit, gate and dense-op caps, and its phase-invariant clean-ancilla isometry error plus a pinned numerical margin is at most 10⁻³.
+- **Valid:** the circuit uses only {H, S, Sdg, X, Y, Z, T, Tdg, CNOT, CZ}, stays within the task's qubit, gate and dense-op caps, and its phase-invariant clean-ancilla isometry error plus a pinned numerical margin is at most 10⁻³. A *dense op* is a maximal run of single-qubit gates on one qubit, with no two-qubit gate on that qubit in between, that contains at least one H: it is the only kind of step that costs the verifier a pass over the full state. The dense-op cap bounds verification time, not circuit quality; a Trotter circuit stays well inside it.
 - **Frontier:** no other entry on the task is at least as good on all of T-count, T-depth and ancillas and better on one.
-- **Find:** it dominates a point of the Find-frontier (the baselines plus earlier finds) and cuts T-count or T-depth by at least 5% against it, or uses fewer ancillas. Finds are settled on `main` in merge order.
+- **Find:** it dominates a point of the Find-frontier (the baselines plus earlier finds) and cuts T-count or T-depth by at least 5% against it, or uses fewer ancillas. Finds are settled on `main` in merge order, and only on scored tasks: the H₂ smoke task has valid and frontier entries but no finds.
 
 ## A submission
 

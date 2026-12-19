@@ -662,6 +662,16 @@ def test_suite_labels_match_the_data():
     assert "transverse" not in heis["description"] and "Z field" in heis["description"]
 
 
+def test_the_smoke_task_has_no_finds():
+    base = [{**entry("b", 6128, 4420, 0), "task_role": "smoke"}]
+    better = {**entry("x", 5515, 3978, 0), "task_role": "smoke"}
+    levels, ff = frontier.replay(base, [better], BAR)
+    assert levels["x"]["level"] == "frontier" and "no finds on a smoke task" in levels["x"]["find_reason"]
+    assert [e["submission_id"] for e in ff] == ["b"]
+    scored = {**entry("y", 5515, 3978, 0), "task_role": "scored"}
+    assert frontier.replay([entry("b", 6128, 4420, 0)], [scored], BAR)[0]["y"]["level"] == "find"
+
+
 def test_replay_rejects_duplicate_or_missing_submission_ids():
     base = [entry("base", 1000, 1000, 0)]
     with pytest.raises(ValueError, match="duplicate"):

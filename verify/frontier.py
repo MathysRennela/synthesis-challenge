@@ -145,7 +145,9 @@ def replay(baselines, merged, bar):
     maps submission_id to {"level", "find_witness", "find_reason", "advances_by"} and
     "level" is one of "invalid", "valid", "frontier" or "find". A find keeps
     its level even if later entries beat it; "frontier" is computed on the
-    final state of the board.
+    final state of the board. Only a scored task has finds: an entry whose
+    receipt gives another task_role (the smoke task) is judged for validity
+    and the frontier, never as a find.
     """
     ids = [e.get("submission_id") for e in list(baselines) + list(merged)]
     if any(not isinstance(i, str) for i in ids):
@@ -160,6 +162,10 @@ def replay(baselines, merged, bar):
         sid = entry["submission_id"]
         if not entry.get("passed"):
             levels[sid] = {"level": "invalid", "find_witness": None, "find_reason": None, "advances_by": []}
+            continue
+        if entry.get("task_role", "scored") != "scored":
+            levels[sid] = {"level": "valid", "find_witness": None, "advances_by": [], "witnesses": {},
+                           "find_reason": f"no finds on a {entry['task_role']} task"}
             continue
         v = find_verdict(entry, pareto_frontier(accepted), bar)
         if v["is_find"]:
