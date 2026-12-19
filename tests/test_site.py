@@ -167,3 +167,25 @@ def test_a_malformed_but_accepted_envelope_does_not_break_the_build(tmp_path, sm
     board = build.build(tmp_path / "site", root=root)
     assert board["entries"]["odd-tags"]["receipt"]["passed"]
     assert board["entries"]["deep"]["level"] == "invalid"
+
+
+def test_rules_show_the_bar_as_a_percentage(built):
+    out, board = built
+    rules = (out / "rules.html").read_text()
+    assert "at least 5%" in rules and "at least 0.05" not in rules
+    assert "<p>.</p>" not in rules and ".." not in rules.split("Evolution times")[-1][:400]
+
+
+def test_missing_values_render_as_a_dash():
+    import site_pages
+    assert site_pages.num(None) == "-" and site_pages.num(1234) == "1,234"
+    assert site_pages.percent("0.05") == "5%" and site_pages.percent("0.125") == "12.5%"
+
+
+def test_submit_template_is_canonical_json():
+    import json
+    import pathlib
+    import re
+    text = (pathlib.Path(__file__).resolve().parent.parent / "SUBMIT.md").read_text()
+    block = re.search(r"```json\n(.*?)\n```", text, re.S).group(1)
+    assert block == json.dumps(json.loads(block), indent=1, ensure_ascii=False)

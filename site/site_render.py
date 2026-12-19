@@ -109,7 +109,7 @@ def plausible_snippet(custom_properties=None):
 
 
 def discovery_meta(title, path, description):
-    """Return the description, canonical URL and OpenGraph/Twitter tags (#10613).
+    """Return the description, canonical URL and OpenGraph/Twitter tags.
 
     ``path`` is the page's path below SITE_URL ("" for the board). There is no
     share image, so the Twitter card is the text-only "summary" and og:image is

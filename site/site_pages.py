@@ -8,6 +8,7 @@ self-reported.
 
 import html
 import json
+from fractions import Fraction
 
 from site_charts import running_best_svg
 from site_data import best
@@ -22,7 +23,14 @@ def esc(s):
 
 
 def num(v):
+    if v is None:
+        return "-"
     return f"{v:,}" if isinstance(v, int) else esc(v)
+
+
+def percent(bar):
+    """The significance bar, an exact decimal string such as "0.05", as "5%"."""
+    return f"{float(Fraction(bar)) * 100:g}%"
 
 
 def level_chip(e):
@@ -148,7 +156,7 @@ def task_page(board, tid):
                  f"frontier</summary>{TABLE_HEAD}{''.join(entry_row(ents[s], rel) for s in ids)}</tbody></table>"
                  "</details>")
     P.append("</div>")
-    P.append("<h2>Best T-count after each merge</h2>" + (running_best_svg(tb) if tb["submissions"] else
+    P.append("<h2>Best T-count after each merge</h2>" + (running_best_svg(tb) if any(e["receipt"].get("passed") for e in tb["submissions"]) else
              "<p>No merged submissions yet: the baselines set the bar.</p>"))
     P.append("<h2>All entries</h2>" + TABLE_HEAD + "".join(entry_row(e, rel) for e in tb["baselines"])
              + "".join(entry_row(e, rel) for e in reversed(tb["submissions"])) + "</tbody></table>")
@@ -196,6 +204,9 @@ def entry_page(board, sid):
                      f"{esc(src)}</a> at <code>{esc(prov.get('source_revision', '?'))}</code></dd>")
         except ValueError:
             P.append(f"<dt>Source</dt><dd>{esc(src)} (not a web link)</dd>")
+    for key, label in (("agent_model", "AI model"), ("agent_harness", "AI tool")):
+        if isinstance(prov.get(key), str) and prov[key]:
+            P.append(f"<dt>{label}</dt><dd>{esc(prov[key])}</dd>")
     if isinstance(env.get("recipe"), dict):
         P.append(f"<dt>Recipe</dt><dd><code>{esc(json.dumps(env['recipe'], sort_keys=True))}</code></dd>")
     if isinstance(env.get("self_reported"), dict):
@@ -215,7 +226,7 @@ def rules_page(board):
     suite = board["suite"]
     P = _shell("Rules", "rules.html", "How entries are verified and ranked. The verifier in <code>verify/</code> "
                "is the binding implementation.", suite.get("status"), "")
-    bar = esc(suite["significance_bar"])
+    bar = esc(percent(suite["significance_bar"]))
     P.append("<main class=wrap>")
     P.append("<h2>Valid</h2><p>The circuit uses only {H, S, Sdg, X, Y, Z, T, Tdg, CNOT, CZ}, stays within its "
              "task's qubit, gate and dense-op caps, returns every ancilla to |0&#10217;, and its phase-invariant "
@@ -232,7 +243,9 @@ def rules_page(board):
              "The significance frontier is the baselines plus the significant records merged before the entry, "
              "judged in merge order. Using fewer ancillas alone is not significant. "
              f"The bar is {esc(suite.get('significance_bar_status', ''))}.</p>")
-    P.append("<h2>Evolution times</h2><p>" + esc(suite.get("evolution_time_rule", "")) + ".</p>")
+    rule = suite.get("evolution_time_rule")
+    if rule:
+        P.append("<h2>Evolution times</h2><p>" + esc(rule.rstrip(".")) + ".</p>")
     P.append("<h2>Scope</h2><p>Unitary, ancilla-light compilation: measurement, feed-forward, catalysis and "
              "mixed-unitary synthesis are outside the gate set, and qubitization does not fit the 12-qubit "
              "cap.</p>")

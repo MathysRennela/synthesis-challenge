@@ -135,7 +135,7 @@ def ref_target(e):
     if doi and not is_arxiv_doi:
         return f"https://doi.org/{doi}"
     if e.get("eprint"):
-        return f"https://arxiv.org/abs/{e['eprint']}"
+        return f"https://arxiv.org/abs/{urllib.parse.quote(e['eprint'], safe='/.')}"
     if doi:
         return f"https://doi.org/{doi}"
     if e.get("url"):
@@ -175,7 +175,7 @@ def fmt_citation(e, extra=""):
         bits.append(html.escape(e["year"]))
     links = []
     if e.get("eprint"):
-        links.append(f'<a href="https://arxiv.org/abs/{e["eprint"]}">arXiv:{html.escape(e["eprint"])}</a>')
+        links.append(f'<a href="https://arxiv.org/abs/{html.escape(e["eprint"])}">arXiv:{html.escape(e["eprint"])}</a>')
     if e.get("doi"):
         links.append(f'<a href="https://doi.org/{html.escape(e["doi"])}">doi</a>')
     if e.get("url") and not e.get("eprint") and not e.get("doi"):

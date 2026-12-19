@@ -39,18 +39,36 @@ Gates are H, S, Sdg, X, Y, Z, T, Tdg, CNOT and CZ. Qubits 0 to `target_qubits âˆ
  "challenge_id": "ft.block-synthesis",
  "challenge_version": "<suite version from suite/suite.json>",
  "track_id": "<the task's track>",
- "task_ids": ["<task id>@<suite version>"],
+ "task_ids": [
+  "<task id>@<suite version>"
+ ],
  "submission_id": "<id, the directory name>",
- "authors": ["@your-github-handle"],
- "method": {"name": "<what you did, in a few words>", "tags": ["<method tag>"]},
- "artifact": {"kind": "synthesis-circuit", "path": "circuit.txt", "sha256": "<SHA-256 of circuit.txt>"},
- "provenance": {"source_repository": "<where your code lives>", "source_revision": "<its commit>"}
+ "authors": [
+  "@your-github-handle"
+ ],
+ "method": {
+  "name": "<what you did, in a few words>",
+  "tags": [
+   "<method tag>"
+  ]
+ },
+ "artifact": {
+  "kind": "synthesis-circuit",
+  "path": "circuit.txt",
+  "sha256": "<SHA-256 of circuit.txt>"
+ },
+ "provenance": {
+  "source_repository": "<where your code lives>",
+  "source_revision": "<its commit>"
+ }
 }
 ```
 
 - `<id>` is 1 to 128 characters of lowercase `[a-z0-9-]`, starting with a letter or digit.
 - `authors` must include the GitHub account that opens the pull request. A maintainer filing on someone's behalf adds themselves as a co-author.
 - Only the baselines listed in `suite/suite.json` may set `"baseline": true`.
+- The file must be written exactly as `json.dumps(doc, indent=1, ensure_ascii=False)` writes it, plus a final newline; `python verify/check_submissions_format.py --fix` rewrites it that way.
+- If an AI model or tool helped, name it in `provenance.agent_model` and `provenance.agent_harness`, not in `authors`.
 - The method, any self-reported numbers and the provenance are shown on the board as declared by you. Everything ranked is recomputed by the verifier.
 
 ## 4. Check it locally
