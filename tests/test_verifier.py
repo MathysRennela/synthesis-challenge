@@ -234,12 +234,27 @@ def test_verifier_does_not_import_generation_dependencies():
 
 # --- verifier ---
 
-def test_valid_h2_passes_and_awards_numerically_certified(valid_h2_circuit):
+def test_reported_error_is_the_direct_norm_and_agrees_with_the_gram_search():
+    rng = np.random.default_rng(3)
+    dim = 16
+    Q, _ = np.linalg.qr(rng.normal(size=(dim, dim)) + 1j * rng.normal(size=(dim, dim)))
+    H = rng.normal(size=(dim, dim)) + 1j * rng.normal(size=(dim, dim))
+    H = 0.5 * (H + H.conj().T)
+    from scipy.linalg import expm
+    V = Q @ expm(-1j * 2e-4 * H) * np.exp(0.3j)  # close to Q up to a global phase
+    info = verify.phase_invariant_isometry_error(V, np.arange(dim), Q)
+    phase = np.exp(1j * info["optimal_global_phase"])
+    assert info["achieved_error"] == pytest.approx(float(np.linalg.norm(V - phase * Q, ord=2)), abs=1e-15)
+    assert abs(info["achieved_error"] - info["gram_error"]) < 1e-12
+    assert info["lower_bound"] <= info["achieved_error"] + 1e-12
+
+
+def test_valid_h2_passes_and_awards_numerically_checked(valid_h2_circuit):
     res = verify.verify_circuit(valid_h2_circuit)
     assert res["passed"], res["reason"]
-    assert res["evidence"] == ["structurally_valid", "correctness_checked", "numerically_certified"]
-    assert "not a proven rounding bound" in res["verification"]["certified_statement"]
-    assert res["error"]["certified_upper_bound"] <= res["error"]["epsilon_target"] == 1e-3
+    assert res["evidence"] == ["structurally_valid", "correctness_checked", "numerically_checked"]
+    assert "not a proven rounding bound" in res["verification"]["statement"]
+    assert res["error"]["numerical_upper_bound"] <= res["error"]["epsilon_target"] == 1e-3
     assert res["error"]["ancilla_leakage"] == 0.0
     assert res["task_sha256"] == verify.task_sha256(SMOKE)
     assert res["evaluator_sha256"] == verify.verifier_hashes()
@@ -496,7 +511,7 @@ def test_hostile_undeclared_ancilla_is_rejected(valid_h2_circuit):
 def test_hostile_ancilla_leakage_is_caught(valid_h2_circuit):
     for maker in (hostile.ancilla_leakage, hostile.ancilla_entangled_leakage):
         res = verify.verify_circuit(maker(valid_h2_circuit))
-        assert not res["passed"] and "numerically_certified" not in res["evidence"]
+        assert not res["passed"] and "numerically_checked" not in res["evidence"]
         assert res["error"]["ancilla_leakage"] == pytest.approx(1.0, abs=1e-6)
 
 
@@ -519,17 +534,82 @@ def test_hostile_under_trotterized_fails_tolerance(synth):
 BAR = Fraction(SUITE["significance_bar"])
 
 
-def test_find_requires_dominance_and_the_bar():
+def test_significance_needs_the_bar_and_a_bounded_regression():
     ff = [entry("base", 1000, 800, 0)]
     assert frontier.significance_witness(entry("x", 950, 800, 0), ff, BAR)[0]       # exactly 5%
     assert not frontier.significance_witness(entry("x", 951, 800, 0), ff, BAR)[0]   # 4.9%
     assert frontier.significance_witness(entry("x", 1000, 760, 0), ff, BAR)[0]      # T-depth 5%
-    assert not frontier.significance_witness(entry("x", 900, 801, 0), ff, BAR)[0]   # regresses T-depth
-    assert not frontier.significance_witness(entry("x", 900, 700, 1), ff, BAR)[0]   # regresses ancillas
-    ff2 = [entry("fan", 1000, 400, 3)]
-    ok, wit, reason = frontier.significance_witness(entry("x", 1000, 400, 2), ff2, BAR)
-    assert ok and wit == "fan" and "ancillas" in reason
+    # The other axis may rise by up to the bar: a 50% T-count cut is not refused for one more T-depth.
+    assert frontier.significance_witness(entry("x", 500, 801, 0), ff, BAR)[0]
+    assert frontier.significance_witness(entry("x", 900, 840, 0), ff, BAR)[0]       # T-depth +5%
+    assert not frontier.significance_witness(entry("x", 900, 841, 0), ff, BAR)[0]   # T-depth +5.1%
     assert not frontier.significance_witness(entry("x", 940, 700, 0, passed=False), ff, BAR)[0]
+
+
+def test_significance_compares_only_against_points_that_fit_the_ancilla_budget():
+    ff = [entry("base", 1000, 800, 0)]
+    # Spending ancillas is allowed: the zero-ancilla baseline fits a 1-ancilla budget.
+    ok, wit, _ = frontier.significance_witness(entry("x", 600, 480, 1), ff, BAR)
+    assert ok and wit == "base"
+    # A point that needs more ancillas is not a fair witness.
+    ff2 = [entry("fan", 1000, 400, 3)]
+    assert not frontier.significance_witness(entry("x", 500, 200, 2), ff2, BAR)[0]
+    # Cutting ancillas alone is never significant.
+    assert not frontier.significance_witness(entry("x", 1000, 400, 2), ff2, BAR)[0]
+    assert not frontier.significance_witness(entry("x", 1000, 400, 3), ff2, BAR)[0]
+
+
+def test_ancilla_entries_can_be_significant_on_an_ancilla_free_board():
+    # Every baseline uses no ancilla: an entry spending one can still be a significant record.
+    levels, _ = frontier.replay([entry("b", 15896, 7748, 0)], [entry("x", 9500, 4600, 1)], BAR)
+    assert levels["x"]["level"] == "significant_record" and levels["x"]["significance_witness"] == "b"
+
+
+def test_a_significant_record_must_be_board_advancing():
+    base = [entry("b", 1000, 1000, 0)]
+    merged = [dict(entry("a", 900, 900, 0), merged_at="2026-12-19T10:00:00Z", circuit_changed_at="2026-12-19T09:00:00Z"),
+              dict(entry("c", 940, 940, 0), merged_at="2026-12-19T11:00:00Z", circuit_changed_at="2026-12-19T09:30:00Z")]
+    levels, _ = frontier.replay(base, merged, BAR)
+    # c clears the bar against the frontier it was written against, but a beats it on every axis.
+    assert levels["a"]["level"] == "significant_record"
+    assert levels["c"]["level"] == "valid" and not levels["c"]["board_advancing"]
+    assert "did not advance" in levels["c"]["reason"]
+
+
+def test_concurrent_prs_are_judged_against_the_same_frontier():
+    base = [entry("b", 1000, 1000, 0)]
+
+    def pr(sid, t, d, changed, merged):
+        return dict(entry(sid, t, d, 0), circuit_changed_at=changed, merged_at=merged)
+
+    # Both circuits were final before either merged, and neither beats the other.
+    for first, second in (("p1", "p2"), ("p2", "p1")):
+        vec = {"p1": (940, 1000), "p2": (1000, 940)}
+        changed = {"p1": "2026-12-19T09:00:00Z", "p2": "2026-12-19T09:10:00Z"}
+        order = [pr(first, *vec[first], changed[first], "2026-12-19T10:00:00Z"),
+                 pr(second, *vec[second], changed[second], "2026-12-19T11:00:00Z")]
+        levels, _ = frontier.replay(base, order, BAR)
+        assert levels["p1"]["level"] == levels["p2"]["level"] == "significant_record", (first, second)
+    # Without times, the second to merge would have met the first: merge order would decide.
+    levels, _ = frontier.replay(base, [entry("p1", 940, 1000, 0), entry("p2", 1000, 940, 0)], BAR)
+    assert levels["p2"]["level"] == "record"
+    # A circuit changed after p1 merged is judged against p1.
+    p1 = pr("p1", 940, 1000, "2026-12-19T09:00:00Z", "2026-12-19T10:00:00Z")
+    levels, _ = frontier.replay(base, [p1, pr("p3", 960, 900, "2026-12-19T10:30:00Z", "2026-12-19T12:00:00Z")], BAR)
+    assert levels["p3"]["level"] == "significant_record" and levels["p3"]["significance_witness"] == "p1"
+    levels, _ = frontier.replay(base, [p1, pr("p4", 1000, 960, "2026-12-19T10:30:00Z", "2026-12-19T12:00:00Z")], BAR)
+    assert levels["p4"]["level"] == "record"  # 4% better than b on T-depth, and p1 now sets the bar
+
+
+def test_replay_refuses_inconsistent_times():
+    base = [entry("b", 1000, 1000, 0)]
+    a = dict(entry("a", 900, 900, 0), merged_at="2026-12-19T10:00:00Z", circuit_changed_at="2026-12-19T09:00:00Z")
+    with pytest.raises(ValueError):
+        frontier.replay(base, [a, entry("c", 800, 800, 0)], BAR)          # times on some entries only
+    with pytest.raises(ValueError):
+        frontier.replay(base, [dict(a, circuit_changed_at="2026-12-19T11:00:00Z")], BAR)  # changed after merge
+    with pytest.raises(ValueError):
+        frontier.replay(base, [dict(a, merged_at="2026-12-19 10:00")], BAR)               # not ISO 8601 UTC
 
 
 def test_bar_on_tiny_t_counts_uses_exact_arithmetic():
@@ -582,8 +662,8 @@ def test_advances_by_names_every_cleared_axis():
     ff = [entry("base", 1000, 1000, 2)]
     v = frontier.significance_verdict(entry("x", 1000, 900, 2), ff, BAR)
     assert v["is_significant"] and v["advances_by"] == ["t_depth"]
-    v = frontier.significance_verdict(entry("x", 900, 900, 1), ff, BAR)
-    assert v["advances_by"] == ["t_count", "t_depth", "ancillas"]
+    v = frontier.significance_verdict(entry("x", 900, 900, 2), ff, BAR)
+    assert v["advances_by"] == ["t_count", "t_depth"]
     assert v["reason"].startswith("T-count")
     # Axes cleared against different significance frontier points are all named.
     ff = [entry("p", 1000, 500, 0), entry("q", 600, 1000, 0)]
@@ -614,13 +694,16 @@ def test_ancilla_cells_nest_and_stay_inside_the_task_frontier():
             assert all(e in cells[k] for k in range(4))
 
 
-def test_cells_never_change_significance_verdicts():
+def test_significance_follows_the_ancilla_cells():
     base = [entry("b0", 1000, 1000, 0), entry("b3", 1000, 500, 3)]
-    # Leads the ancillas<=0 cell by 6% but is judged against the whole task's significance frontier.
+    # With no ancilla, only b0 fits: 6% better than it is a significant record.
     levels, _ = frontier.replay(base, [entry("x", 940, 1000, 0)], BAR)
     assert levels["x"]["level"] == "significant_record" and levels["x"]["significance_witness"] == "b0"
     levels, _ = frontier.replay(base, [entry("y", 990, 960, 0)], BAR)
     assert levels["y"]["level"] == "record"  # leads the ancillas<=0 cell by 4%: not a significant record
+    # With 3 ancillas, b0 fits too: a big T-count cut counts against it even with b3's lower T-depth.
+    levels, _ = frontier.replay(base, [entry("z", 800, 600, 3)], BAR)
+    assert levels["z"]["level"] == "significant_record" and levels["z"]["significance_witness"] == "b0"
 
 
 @needs_baselines
@@ -838,21 +921,21 @@ def test_monomial_only_circuit_needs_no_dense_op():
     assert np.linalg.norm(V - _dense_reference(3, 3, gates), ord=2) < 1e-15
 
 
-# --- phase search and certified bounds ---
+# --- phase search and numerical bounds ---
 
 def test_lower_bound_never_exceeds_the_upper_bound(synth, valid_h2_circuit):
     circuits = [valid_h2_circuit, hostile.under_trotterized(synth), hostile.wrong_controlled_phase(synth),
                 hostile.ancilla_leakage(valid_h2_circuit), hostile.ancilla_entangled_leakage(valid_h2_circuit)]
     for c in circuits:
         res = verify.verify_circuit(c)
-        assert res["error"]["certified_lower_bound"] <= res["error"]["achieved_error"] + 1e-12
+        assert res["error"]["numerical_lower_bound"] <= res["error"]["achieved_error"] + 1e-12
 
 
 def test_clear_failures_are_settled_by_the_lower_bound(synth, valid_h2_circuit):
     for c in (hostile.wrong_controlled_phase(synth), hostile.ancilla_leakage(valid_h2_circuit)):
         res = verify.verify_circuit(c)
         assert not res["passed"] and res["error"]["phase_search"] == "lower-bound"
-        assert res["error"]["certified_lower_bound"] > res["error"]["epsilon_target"]
+        assert res["error"]["numerical_lower_bound"] > res["error"]["epsilon_target"]
 
 
 def test_fast_phase_search_matches_the_extended_search(valid_h2_circuit):
