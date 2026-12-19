@@ -132,5 +132,26 @@
  ],
  "baselines_status": "the only submission ids that are baselines; a submission's \"baseline\" flag must agree with this list",
  "evolution_time_rule": "t = pi / (lambda_max - lambda_min) of the task Hamiltonian on the full qubit space, rounded to two significant figures",
- "error_space": "the full qubit space with clean ancillas: a deliberate worst case; methods exact only in a particle-number sector are not credited for that"
+ "error_space": "the full qubit space with clean ancillas: a deliberate worst case; methods exact only in a particle-number sector are not credited for that",
+ "method_tags": {
+  "trotter-product": "a product formula over the Hamiltonian's terms, in task-file or chosen order",
+  "commuting-groups": "terms grouped into mutually commuting sets, each set exponentiated together",
+  "higher-order-product": "a product formula above second order (Suzuki or similar)",
+  "randomized-product": "a product formula with randomized term order or sampling, as one fixed circuit",
+  "multirate": "terms applied at different rates, such as small terms applied once",
+  "symmetry-reduction": "a conserved quantity or symmetry factored out or applied exactly",
+  "term-ordering": "a searched or optimized term order",
+  "rotation-merging": "rotations on equal or commuting Pauli strings merged before synthesis",
+  "phase-gadget-optimization": "phase-polynomial or phase-gadget resynthesis",
+  "hamming-weight-phasing": "Hamming-weight phasing or a similar ancilla-based rotation sharing",
+  "parity-ancillas": "Pauli parities computed into ancillas so rotations run in parallel",
+  "control-fanout": "the control of a controlled task copied to ancillas",
+  "error-budget-allocation": "the error budget split unevenly between Trotter and synthesis error or between rotations",
+  "unitary-synthesis": "direct numerical synthesis of a unitary or of a block",
+  "peephole-optimization": "local circuit rewrites after synthesis",
+  "t-optimization": "T-count or T-depth reduction by a circuit optimizer",
+  "search": "a search over circuits or recipes guided by the verifier",
+  "other": "anything the other tags do not describe; say what in method.name"
+ },
+ "method_tags_status": "tags are filters, never ranked; a submission's method.tags must come from this list"
 }

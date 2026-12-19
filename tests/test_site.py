@@ -165,7 +165,7 @@ def test_a_malformed_but_accepted_envelope_does_not_break_the_build(tmp_path, sm
     (root / "submissions" / "deep" / "submission.json").write_text("[" * 100000 + "]" * 100000)
     (root / "submissions" / "deep" / "circuit.txt").write_text("x\n")
     board = build.build(tmp_path / "site", root=root)
-    assert board["entries"]["odd-tags"]["receipt"]["passed"]
+    assert board["entries"]["odd-tags"]["level"] == "invalid"  # the verifier refuses non-list tags
     assert board["entries"]["deep"]["level"] == "invalid"
 
 
