@@ -2,11 +2,11 @@
  "schema_version": "0.1.0",
  "challenge_id": "ft.block-synthesis",
  "challenge_version": "0.1.0-draft",
- "track_id": "lattice-evolution",
+ "track_id": "molecular-evolution",
  "task_ids": [
-  "lattice-evolution.heisenberg-10q-uncontrolled-t0.2-eps1e-3@0.1.0-draft"
+  "molecular-evolution.h4-chain-8q-uncontrolled-t0.62-eps1e-3@0.1.0-draft"
  ],
- "submission_id": "baseline-heisenberg-10q-term-ordered",
+ "submission_id": "baseline-h4-chain-8q-multirate",
  "authors": [
   "@mathysrennela"
  ],
@@ -14,30 +14,32 @@
  "method": {
   "name": "second-order Trotter + gridsynth (Ross-Selinger)",
   "tags": [
-   "trotter-product"
+   "commuting-groups"
   ]
  },
  "recipe": {
   "script": "baselines/baselines.py",
-  "variant": "trotter2-gridsynth",
-  "steps": 10,
-  "rotation_precision": 6.0429639023813284e-06,
+  "variant": "trotter2-gridsynth-multirate",
+  "steps": 4,
+  "rotation_precision": 9.447e-06,
+  "small_term_threshold": 0.03,
+  "conserved_terms_once": false,
   "pygridsynth": "2.0.0",
   "max_error_over_epsilon": 0.98
  },
  "self_reported": {
-  "rotations": 721,
+  "rotations": 1268,
   "identity_rotations": 0,
   "identity_term_fraction": 0.0,
-  "achieved_over_epsilon": 0.9246690415688732
+  "achieved_over_epsilon": 0.8778274902259847
  },
  "artifact": {
   "kind": "synthesis-circuit",
   "path": "circuit.txt",
-  "sha256": "0cdc2a048006081d8c95fa0b665ddebc215aa66f93ed09efa5d0bc16ef247bfa"
+  "sha256": "90f010810fa6247c50d80b4c26a37ae6e9fb152762eff7651e1a2727dcc7ede8"
  },
  "provenance": {
   "source_repository": "https://github.com/unitaryfoundation/synthesis-challenge",
-  "source_revision": "f3ff01b6eebecaafb791df02eb5a2b90ff9a59e1"
+  "source_revision": "607f8ee20dd126618ee7000804f7a6547469f77c"
  }
 }

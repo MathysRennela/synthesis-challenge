@@ -4,7 +4,7 @@
  "challenge_version": "0.1.0-draft",
  "track_id": "molecular-evolution",
  "task_ids": [
-  "molecular-evolution.lih-8q-controlled-t0.1-eps1e-3@0.1.0-draft"
+  "molecular-evolution.lih-8q-controlled-t0.63-eps1e-3@0.1.0-draft"
  ],
  "submission_id": "baseline-lih-8q-ancilla-fanout",
  "authors": [
@@ -21,7 +21,8 @@
   "script": "baselines/baselines.py",
   "variant": "trotter2-gridsynth-fanout",
   "steps": 1,
-  "rotation_precision": 2.449339211387111e-05,
+  "rotation_precision": 3.190848980629108e-05,
+  "conserved_terms_once": false,
   "pygridsynth": "2.0.0",
   "max_error_over_epsilon": 0.98
  },
@@ -29,15 +30,15 @@
   "rotations": 409,
   "identity_rotations": 0,
   "identity_term_fraction": 0.0,
-  "achieved_over_epsilon": 0.8796046341192093
+  "achieved_over_epsilon": 0.972984093491752
  },
  "artifact": {
   "kind": "synthesis-circuit",
   "path": "circuit.txt",
-  "sha256": "e076aa5d59baeb3d59ee678200c5e93c518eea90c2df7c6948e003f7e61c4d12"
+  "sha256": "e3b3afd16cc0705864257e837b65da807a3e1635e06e1fa9bd41433a6becbc97"
  },
  "provenance": {
   "source_repository": "https://github.com/unitaryfoundation/synthesis-challenge",
-  "source_revision": "f3ff01b6eebecaafb791df02eb5a2b90ff9a59e1"
+  "source_revision": "607f8ee20dd126618ee7000804f7a6547469f77c"
  }
 }

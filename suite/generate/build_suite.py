@@ -7,9 +7,14 @@ OpenFermion). For each task it
 
   - cross-checks scipy.linalg.expm(-iHt) against a Hermitian eigendecomposition
     (agreement < 1e-12 required);
+  - checks that t follows the spectral rule t = pi / (lambda_max - lambda_min),
+    rounded to two significant figures, so the eigenphases span half the unit
+    circle;
   - enforces the non-triviality floor: the identity circuit must
     miss the target by at least identity_floor_factor x epsilon in the
     phase-invariant norm, or the build fails;
+  - reports the ground-state energy in the task's physical sector (fixed
+    particle number and Sz = 0 for fermionic models, the full space for spins);
 
 and writes the task JSON files plus suite/tasks/MANIFEST.json, whose SHA-256 it
 records in suite.json as tasks_manifest_sha256.
@@ -108,12 +113,24 @@ def fermi_hubbard_jw(n_sites, edges, t_hop=1.0, U=2.0):
     return [(k, round(v, 15)) for k, v in sorted(coeffs.items()) if abs(v) > 1e-15]
 
 
-def heisenberg_1d(n_qubits, J=1.0, h=0.5):
-    """1D open-boundary Heisenberg XXX chain with a uniform Z field, h * sum_i Z_i.
+# Disordered Z field of the Heisenberg control task, as in Childs, Maslov, Nam,
+# Ross and Su, PNAS 115, 9456 (2018): h_j uniform in [-1, 1]. Drawn once with
+# numpy.random.default_rng(2018).uniform(-1, 1, 10), rounded to 6 decimals and
+# committed as data, so the task never depends on a random-number stream.
+HEISENBERG_FIELD = (-0.025193, -0.641513, 0.821229, 0.983913, -0.722322,
+                    -0.633822, 0.91006, 0.231501, -0.491067, 0.574459)
 
-    For an isotropic XXX chain the field direction is a choice of axis (SU(2)
-    symmetry), so a Z field is equivalent to any other uniform field.
+
+def heisenberg_1d(n_qubits, J=1.0, fields=HEISENBERG_FIELD):
+    """1D open-boundary Heisenberg chain with a site-dependent Z field.
+
+    H = J sum_j (X_j X_{j+1} + Y_j Y_{j+1} + Z_j Z_{j+1}) + sum_j h_j Z_j, with
+    Pauli operators, so J = 1 is 4x the spin-1/2 exchange of a J S.S convention.
+    A uniform field would commute with the isotropic exchange and add only
+    free single-qubit rotations; a disordered field does not commute with it.
     """
+    if len(fields) != n_qubits:
+        raise ValueError("one field value per site")
     terms = []
     for i in range(n_qubits - 1):
         for op in ("X", "Y", "Z"):
@@ -124,7 +141,7 @@ def heisenberg_1d(n_qubits, J=1.0, h=0.5):
     for i in range(n_qubits):
         chars = ["I"] * n_qubits
         chars[i] = "Z"
-        terms.append(("".join(chars), h))
+        terms.append(("".join(chars), fields[i]))
     return terms
 
 
@@ -147,8 +164,40 @@ BUILDERS = {
     "h2_sto3g_jw": lambda: h2_sto3g_jw(),
     "hubbard_2x2_jw": lambda: fermi_hubbard_jw(4, [(0, 1), (1, 2), (2, 3), (3, 0)], t_hop=1.0, U=2.0),
     "hubbard_1x4_jw": lambda: fermi_hubbard_jw(4, [(0, 1), (1, 2), (2, 3)], t_hop=1.0, U=2.0),
-    "heisenberg_10q_obc": lambda: heisenberg_1d(10, J=1.0, h=0.5),
+    "heisenberg_10q_obc_disordered": lambda: heisenberg_1d(10, J=1.0),
 }
+
+# Physical sector of each model's ground state: (electrons, 2*Sz) on the
+# interleaved Jordan-Wigner ordering (even qubits spin up, odd spin down), or
+# None for a spin model, whose ground state is taken over the full space.
+GROUND_SECTOR = {
+    "h2_sto3g_jw": (2, 0),
+    "h4_chain_sto3g_jw": (4, 0),
+    "lih_sto3g_fc_2e4o_jw": (2, 0),
+    "hubbard_2x2_jw": (4, 0),  # half filling
+    "hubbard_1x4_jw": (4, 0),  # half filling
+    "heisenberg_10q_obc_disordered": None,
+}
+
+
+def spectral_rule_time(evals):
+    """t = pi / (lambda_max - lambda_min), rounded to two significant figures."""
+    return float(f"{math.pi / float(evals[-1] - evals[0]):.2g}")
+
+
+def sector_ground_energy(n_qubits, H, sector):
+    """Lowest eigenvalue of H on the computational states with the given (electrons, 2*Sz)."""
+    if sector is None:
+        return float(eigh(H, eigvals_only=True)[0])
+    n_el, two_sz = sector
+    idx = []
+    for b in range(2 ** n_qubits):
+        bits = [(b >> (n_qubits - 1 - q)) & 1 for q in range(n_qubits)]  # qubit 0 is the most significant bit
+        up, down = sum(bits[0::2]), sum(bits[1::2])
+        if up + down == n_el and up - down == two_sz:
+            idx.append(b)
+    sub = H[np.ix_(idx, idx)]
+    return float(eigh(sub, eigvals_only=True)[0])
 
 
 def identity_error(phases):
@@ -211,6 +260,11 @@ def main():
         t = task["t"]
         U_expm = expm(-1j * H * t)
         evals, evecs = eigh(H)
+        if t != spectral_rule_time(evals):
+            raise RuntimeError(f"{tid}: t = {t} does not follow the spectral rule, which gives "
+                               f"{spectral_rule_time(evals)}")
+        if f"-t{t:g}-" not in tid:
+            raise RuntimeError(f"{tid}: the task id does not carry t = {t:g}")
         U_eigh = (evecs * np.exp(-1j * evals * t)) @ evecs.conj().T
         ref_delta = float(np.linalg.norm(U_expm - U_eigh, ord=2))
         if ref_delta > REFERENCE_TOL:
@@ -222,6 +276,12 @@ def main():
         if id_err < floor:
             raise RuntimeError(f"{tid}: identity circuit error {id_err:.3e} is below the "
                                f"non-triviality floor {floor:.1e}; raise t or replace the task")
+
+        sector = GROUND_SECTOR[task["model"]]
+        e_ground = sector_ground_energy(n_sys, H, sector)
+        sector_label = ("full space" if sector is None
+                        else f"{sector[0]} electrons, Sz = {sector[1] / 2:g}")
+        lambda1 = sum(abs(c) for p, c in terms if set(p) != {"I"})
 
         target_qubits = n_sys + (1 if task["controlled"] else 0)
         if target_qubits + task["max_ancillas"] > suite["max_total_qubits"]:
@@ -243,8 +303,10 @@ def main():
             "max_dense_ops": task["max_dense_ops"],
             "t": t,
             "epsilon": eps,
-            "ground_state_energy": round(float(evals[0]), DERIVED_DECIMALS),
-            "spectral_norm_Ht": round(float(np.max(np.abs(evals)) * abs(t)), DERIVED_DECIMALS),
+            "ground_state_energy": round(e_ground, DERIVED_DECIMALS),
+            "ground_state_sector": sector_label,
+            "spectral_spread_t": round(float(evals[-1] - evals[0]) * t, DERIVED_DECIMALS),
+            "lambda1_t": round(lambda1 * t, DERIVED_DECIMALS),
             "identity_circuit_error": round(id_err, DERIVED_DECIMALS),
             "expm_vs_eigh_below": REFERENCE_TOL,
             "terms": [[p, c] for p, c in terms],
@@ -262,12 +324,12 @@ def main():
             "num_terms": len(terms),
             "t": t,
             "epsilon": eps,
-            "ground_state_energy": round(float(evals[0]), 8),
+            "ground_state_energy": round(e_ground, 8),
             "identity_circuit_error": round(id_err, DERIVED_DECIMALS),
             "expm_vs_eigh_below": REFERENCE_TOL,
         }
         print(f"{tid}: n_tgt={target_qubits} anc<={task['max_ancillas']} terms={len(terms):3d} "
-              f"E0={evals[0]:.6f} id_err={id_err:.3e} ref_delta={ref_delta:.2e}")
+              f"E0={e_ground:.6f} id_err={id_err:.3e} ref_delta={ref_delta:.2e}")
 
     manifest_text = json.dumps(manifest, indent=1) + "\n"
     (out_dir / "MANIFEST.json").write_text(manifest_text)
