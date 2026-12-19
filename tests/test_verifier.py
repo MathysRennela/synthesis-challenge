@@ -1105,3 +1105,12 @@ def test_parity_variant_is_exact_on_the_smoke_task(synth):
     circ = baselines.build_trotter_circuit(task, synth, steps=12, precision=1e-5, variant="trotter2-gridsynth-parity")
     res = verify.verify_circuit(circ, task=task, manifest_sha256=msha)
     assert res["passed"] and res["resources"]["ancillas"] == task["max_ancillas"]
+
+
+def test_conserved_terms_must_commute_with_each_other():
+    # Z0 + X0 commutes with the rest (Z1 Z2 acts elsewhere), but Z0 and X0 do not commute
+    # with each other, so applying them one after the other would not be exact.
+    task = {"system_qubits": 3, "terms": [["ZII", 0.5], ["XII", 0.5], ["IZZ", 0.3]]}
+    assert baselines.conserved_single_qubit_terms(task) == []
+    ok = {"system_qubits": 2, "terms": [["ZI", 0.5], ["IZ", 0.5], ["ZZ", 1.0]]}
+    assert [p for p, _ in baselines.conserved_single_qubit_terms(ok)] == ["ZI", "IZ"]

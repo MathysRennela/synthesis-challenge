@@ -17,7 +17,7 @@ Two tracks group the tasks. Tracks are never ranked or summed; each task has its
 | `lattice-evolution` | Fermi–Hubbard 1×4 chain, controlled | 8 + 1 | 3 | 0.28 | scored |
 | `lattice-evolution` | Heisenberg chain with a disordered Z field | 10 | 0 | 0.11 | scored |
 
-Each time is t = π / (λ_max − λ_min) of the task's Hamiltonian, rounded to two significant figures, so its eigenphases span half the unit circle. With ε = 10⁻³, ε/t is about 1.6 mHa on both molecular tasks, which is chemical accuracy, and every task needs several Trotter steps.
+Each time is t = π / (λ_max − λ_min) of the task's Hamiltonian, rounded to two significant figures, so its eigenphases span half the unit circle. With ε = 10⁻³, ε/t is about 1.6 mHa on both molecular tasks, which is chemical accuracy. Every task except LiH needs several Trotter steps; the LiH (2e, 4o) Hamiltonian is close to diagonal, so its grouped baselines pass in one step.
 
 The task files are under [`suite/tasks/`](suite/tasks/), pinned by SHA-256 in `suite/tasks/MANIFEST.json`.
 
@@ -50,13 +50,13 @@ One directory per entry, `submissions/<id>/`, with `<id>` in lowercase `[a-z0-9-
   A run line is a qubit and its single-qubit gates in order, one letter each: `H S s X Y Z T t`, where `s` and `t` are S† and T†. A two-qubit line is `CNOT control target` or `CZ a b`. The grammar is strict (ASCII, LF line endings, one space between fields, no blank lines or comments), and each circuit has exactly one valid text. Each run is maximal and sits directly before the next two-qubit gate on its qubit, in that gate's operand order. Runs with no later two-qubit gate come last, by qubit, and CZ lists the smaller qubit first. Single-qubit gates on different qubits commute, so this placement changes neither the circuit nor any figure it is ranked on, and circuits that differ only in how those gates interleave share one text. The SHA-256 of the file is the circuit's fingerprint. `verify.dumps_circuit` writes the canonical text from a gate list.
 - `submission.json`: the common envelope, with your GitHub handle in `authors` (written with its `@`), the task, the method and the SHA-256 of `circuit.txt`. Only the ids listed under `baselines` in `suite/suite.json` are baselines, and only they may set `"baseline": true`.
 
-The 14 baselines under `submissions/baseline-*` are examples of both files. They are second-order Trotter with gridsynth rotations, tuned against the verifier.
+The 11 baselines under `submissions/baseline-*` are examples of both files. They are second-order Trotter with gridsynth rotations, tuned against the verifier.
 
 ## Check a circuit locally
 
 ```sh
 uv sync --frozen --group dev
-uv run --frozen python verify/verify.py submissions/baseline-h2-4q-term-ordered/
+uv run --frozen python verify/verify.py submissions/baseline-h2-4q-commuting-groups/
 uv run --frozen pytest -q
 ```
 

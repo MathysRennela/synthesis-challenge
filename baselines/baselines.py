@@ -312,11 +312,16 @@ def conserved_single_qubit_terms(task: dict):
 
     Such a sum is a conserved quantity (for Hubbard, the number operator), so
     e^{-iHt} = e^{-iSt} e^{-i(H-S)t} exactly and S is applied once, not every step.
+    The terms are applied one after another, which equals e^{-iSt} only if they
+    also commute with each other, so they must act on distinct qubits or carry
+    the same Pauli letter on a shared one.
     """
     terms = [(p, float(c)) for p, c in task["terms"] if set(p) != {"I"}]
     singles = [(p, c) for p, c in terms if sum(ch != "I" for ch in p) == 1]
     rest = [(p, c) for p, c in terms if sum(ch != "I" for ch in p) != 1]
     if not singles or not rest:
+        return []
+    if not all(_commute(a, b) for i, (a, _) in enumerate(singles) for b, _ in singles[i + 1:]):
         return []
     n = task["system_qubits"]
     S, R = hamiltonian_matrix(n, singles), hamiltonian_matrix(n, rest)
