@@ -60,6 +60,20 @@ uv run --frozen python verify/verify.py submissions/baseline-h2-4q-commuting-gro
 uv run --frozen pytest -q
 ```
 
+## Pull requests
+
+A submission pull request adds exactly one new `submissions/<id>/` directory and touches nothing else; an entry is never edited or deleted after merge, and a correction is a new submission. Its author must be listed in `authors`. CI checks out the base branch as a trusted tree and runs every check from there against the pull request:
+
+- scope: one new submission, and never submission data together with trusted code;
+- authorship: GitHub handles only, the PR author listed, no model or tool named as an author (declare AI help in `provenance.agent_model`), and baselines only from maintainers;
+- duplicates: no circuit byte-identical to one on `main` or in another open pull request;
+- size and content: plain text only, under the per-file caps;
+- format: `submission.json` in its canonical formatting;
+- prose: the PR body and notes cite only paths a reader can open, and no line the PR adds, and no commit message, names an organisation repository that isn't listed as public (by `unitaryfoundation/<name>`, a `<name>#<number>` reference, or a few known private names checked by hash). A bare name outside those forms is the contributor's responsibility;
+- validator integrity: every trusted file matches `verify/validator_manifest.json`.
+
+It then verifies each added submission with the base branch's verifier and suite. Every path except `submissions/` needs a code owner's review. A change to a trusted path (`verify/`, `suite/`, `.github/`, `pyproject.toml`, `uv.lock`, `conftest.py`) also re-pins the manifest (`python3 verify/check_validator_integrity.py --update`) in the same pull request: the manifest check is a review signal that shows exactly which trusted files changed, and code-owner review of that diff is what accepts it. A planned check that goes missing from `main` fails every pull request rather than being skipped.
+
 ## Layout
 
 | Path | Holds |
