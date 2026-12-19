@@ -119,19 +119,16 @@
  "tasks_manifest_sha256": "4a9af2f359a8790bd23bed3627a401f2fd88d7ee698dbf00726f58ca2fd64838",
  "baselines": [
   "baseline-h2-4q-commuting-groups",
-  "baseline-h2-4q-term-ordered",
-  "baseline-h4-chain-8q-commuting-groups",
-  "baseline-h4-chain-8q-term-ordered",
+  "baseline-h2-4q-parity-ancillas",
+  "baseline-h4-chain-8q-multirate",
   "baseline-heisenberg-10q-commuting-groups",
-  "baseline-heisenberg-10q-term-ordered",
   "baseline-hubbard-1x4-8q-ancilla-fanout",
   "baseline-hubbard-1x4-8q-commuting-groups",
   "baseline-hubbard-1x4-8q-term-ordered",
   "baseline-hubbard-2x2-8q-commuting-groups",
   "baseline-hubbard-2x2-8q-term-ordered",
   "baseline-lih-8q-ancilla-fanout",
-  "baseline-lih-8q-commuting-groups",
-  "baseline-lih-8q-term-ordered"
+  "baseline-lih-8q-commuting-groups"
  ],
  "baselines_status": "the only submission ids that are baselines; a submission's \"baseline\" flag must agree with this list",
  "evolution_time_rule": "t = pi / (lambda_max - lambda_min) of the task Hamiltonian on the full qubit space, rounded to two significant figures",
