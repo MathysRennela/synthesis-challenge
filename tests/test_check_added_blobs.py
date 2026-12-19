@@ -1,3 +1,7 @@
+# Provenance: copied from unitaryfoundation/qldpc-challenge
+#   path: verify/test_check_added_blobs.py
+#   commit: 738f95693dc8998f7218c45760931ae613e00c85
+#   adapted: .dem refusal replaced by a binary/archive refusal; per-name caps for circuit.txt and submission.json; executable submission files, --allow and deletion cases added
 """Tests for verify/check_added_blobs.py, ported from qldpc-challenge verify/test_check_added_blobs.py."""
 
 import subprocess

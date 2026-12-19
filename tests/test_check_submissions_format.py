@@ -1,3 +1,7 @@
+# Provenance: copied from unitaryfoundation/qldpc-challenge
+#   path: verify/test_check_codes_format.py
+#   commit: 738f95693dc8998f7218c45760931ae613e00c85
+#   adapted: code-JSON compact-row cases replaced by the exact submission.json form; slug checks dropped; circuit.txt line-ending, --fix and baseline-writer cases added
 """Tests for verify/check_submissions_format.py, ported from qldpc-challenge verify/test_check_codes_format.py."""
 
 import glob

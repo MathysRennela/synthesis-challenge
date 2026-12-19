@@ -1,3 +1,7 @@
+# Provenance: copied from unitaryfoundation/qldpc-challenge
+#   path: verify/test_check_size_budget.py
+#   commit: 738f95693dc8998f7218c45760931ae613e00c85
+#   adapted: codes/, circuits/ and docs/ budgets and .dem cases replaced by submissions/, suite/ and whole-tree budgets; caps checked against verify.py
 """Tests for verify/check_size_budget.py, ported from qldpc-challenge verify/test_check_size_budget.py."""
 
 import os
