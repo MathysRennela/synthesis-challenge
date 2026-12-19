@@ -6,7 +6,7 @@
     "uv.lock": "934563cb0e393eebdea08d108f2b4e85d4bac6c1db7020b297738d36999b5c5a",
     ".python-version": "7b55f8e67b5623c4bef3fa691288da9437d79d3aba156de48d481db32ac7d16d",
     "conftest.py": "8e6e6730a10997f90dcd13cdc12e78b60f69d520054f83efb98b27cd92f6c46e",
-    "suite/suite.json": "87b960a2e2acfc236e9de18805469dbb693c697116f48d93957edd4107b8a87e",
+    "suite/suite.json": "b8090786ef4c9bd35f4a83717ec766bca5edcd36e19e1c3aa7d803bb4afbd5ae",
     "suite/tasks/MANIFEST.json": "926a1bd4be830a687d79fea1b9f016691522786facd2890a7bff1959d31e6b89",
     ".github/workflows/pr-checks.yml": "824538781ef690d1cc0756da53ea37089b264706dd16bda792432ad9df1208e7",
     "verify/attribution.py": "1ad1bcee6cb0a980a1bbb95511bcfe89388ba38e17d73ab0ad66ac9848be1efc",
@@ -18,10 +18,10 @@
     "verify/check_submission_scope.py": "5c859de4d2049917d8d1e5ec514195ff24b0ef0dc5d3de134a007d5876eb3692",
     "verify/check_submissions_format.py": "27389832bb75ec0c56900dfe29484d7f4519207fce61f27b5fb8bc24a2da31ec",
     "verify/check_validator_integrity.py": "3c944a96cb0f3bff4c00194df7797142f714af355b37a2c6cb5396ee022910c2",
-    "verify/frontier.py": "076e1da31c84f6e69d765c1045fe85e3b248fa9bad07658680fe44e2eee7ebde",
+    "verify/frontier.py": "5ab335069d35d6d3614e9e88b3b20f84a9ba9642b22a34c98a896c5360182030",
     "verify/hamiltonian.py": "7d3ec532cd97822ceb8968002edb61a74b84c23c39a6cbbe51548384a8654525",
     "verify/run_pr_checks.py": "b3c23d7cbd5b4c23c070d3aa0dd91fc98fa2d3494da4826cba188f1e16f5d8d8",
-    "verify/verify.py": "4cd512fcae2a0f3a0651bee90bbef24786959ad9987af9a945c35f1c125af344",
+    "verify/verify.py": "22474492fb9f9c7d3aad291ef9ba40752cdc21fa8f562a1c0b503cb6de2dbd57",
     "verify/verify_changed.py": "610cb5a43eaf2a633107e8dee05e8da3fe12c3779c81fbf6e96699933c8cfdf8"
   }
 }
