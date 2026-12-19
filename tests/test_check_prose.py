@@ -203,7 +203,7 @@ def test_sample_pr_body_passes_against_the_real_tree(tmp_path):
     body = tmp_path / "body.md"
     body.write_text(
         "Checked with `verify/verify.py` against `suite/suite.json`; the circuit is\n"
-        "`submissions/baseline-h2-4q-term-ordered/circuit.txt`.\n"
+        "`submissions/baseline-h2-4q-commuting-groups/circuit.txt`.\n"
     )
     r = run("--files", "--body-file", body)
     assert r.returncode == 0, r.stdout
