@@ -1,0 +1,191 @@
+"""The board build: pages, escaping, levels and exports, on a small synthetic repository."""
+
+import csv
+import io
+import json
+
+import pytest
+
+import baselines
+import build
+import site_data
+import verify
+from test_verifier import SMOKE, valid_envelope
+
+
+@pytest.fixture(scope="module")
+def smoke_circuit():
+    task, _ = verify.load_task(SMOKE)
+    return baselines.build_trotter_circuit(task, baselines.GridSynth(), steps=12, precision=1e-5,
+                                           variant="trotter2-gridsynth", submission_id="x")
+
+
+def add(root, sid, circuit, authors=("@someone",), tamper=False):
+    d = root / "submissions" / sid
+    d.mkdir(parents=True)
+    text = verify.dumps_circuit(circuit["task_id"], circuit["n_qubits"], circuit["gates"])
+    (d / "circuit.txt").write_text(text if not tamper else text.replace("CNOT 0 1", "CNOT 1 0", 1))
+    env = valid_envelope(sid, circuit, text)
+    env["authors"] = list(authors)
+    (d / "submission.json").write_text(json.dumps(env, indent=1) + "\n")
+
+
+def no_baselines():
+    """The suite without its baseline list, for synthetic trees that hold no baselines."""
+    real = verify.load_suite()
+    return pytest.MonkeyPatch.context(), dict(real, baselines=[])
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory, smoke_circuit):
+    ctx, suite = no_baselines()
+    with ctx as mp:  # patched for this build only, never for the other tests
+        mp.setattr(verify, "load_suite", lambda: suite)
+        return _built(tmp_path_factory, smoke_circuit)
+
+
+def _built(tmp_path_factory, smoke_circuit):
+    root = tmp_path_factory.mktemp("repo")
+    add(root, "alpha-entry", smoke_circuit)
+    add(root, "evil-entry", smoke_circuit, authors=("<script>alert(1)</script>", "=cmd|' /C calc'!A0"))
+    add(root, "broken-entry", smoke_circuit, tamper=True)
+    out = tmp_path_factory.mktemp("site")
+    board = build.build(out, root=root)
+    return out, board
+
+
+def test_every_page_and_export_is_written(built):
+    out, board = built
+    for rel in ("index.html", "rules.html", "significant-records.html", "references.html", "404.html",
+                "style.css", "favicon.svg", "leaderboard.json", "leaderboard.csv", "stats.json", "feed.xml",
+                "sitemap.xml", "robots.txt", "llms.txt", ".nojekyll"):
+        assert (out / rel).is_file(), rel
+    for tid in board["tasks"]:
+        assert (out / "tasks" / f"{tid}.html").is_file()
+    for sid in ("alpha-entry", "evil-entry", "broken-entry"):
+        assert (out / "entries" / f"{sid}.html").is_file() and (out / "receipts" / f"{sid}.json").is_file()
+
+
+def test_levels_come_from_the_verifier(built):
+    _, board = built
+    e = board["entries"]
+    assert e["alpha-entry"]["receipt"]["passed"] and e["alpha-entry"]["level"] in ("valid", "record")
+    assert not e["broken-entry"]["receipt"]["passed"] and e["broken-entry"]["level"] == "invalid"
+    assert e["evil-entry"]["level"] == "invalid" and "author" in e["evil-entry"]["receipt"]["reason"]
+    # An entry rejected before its task loaded is still listed on its declared task.
+    smoke = board["tasks"][SMOKE]
+    assert {x["id"] for x in smoke["submissions"]} == {"alpha-entry", "evil-entry", "broken-entry"}
+    # The smoke task never has significant records.
+    assert all(x["level"] != "significant_record" for x in e.values())
+
+
+def test_submitted_strings_are_escaped_everywhere(built):
+    out, _ = built
+    for p in out.rglob("*.html"):
+        assert "<script>alert(1)" not in p.read_text(), p
+    rows = list(csv.DictReader(io.StringIO((out / "leaderboard.csv").read_text())))
+    evil = next(r for r in rows if r["submission_id"] == "evil-entry")
+    assert not evil["authors"].startswith(("=", "+", "-", "@"))
+
+
+def test_exports_are_consistent_with_the_board(built):
+    out, board = built
+    data = json.loads((out / "leaderboard.json").read_text())
+    assert data["draft"] is (board["suite"].get("status") != "frozen")
+    assert {r["submission_id"] for r in data["entries"]} == {"alpha-entry", "evil-entry", "broken-entry"}
+    stats = json.loads((out / "stats.json").read_text())
+    assert stats["submissions"] == 3 and stats["valid_submissions"] == 1  # the malformed author is refused
+    sitemap = (out / "sitemap.xml").read_text()
+    assert "index.html" in sitemap and "404.html" not in sitemap
+
+
+def test_every_page_carries_the_draft_banner_until_freeze(built):
+    out, board = built
+    if board["suite"].get("status") == "frozen":
+        pytest.skip("the suite is frozen")
+    for p in out.rglob("*.html"):
+        assert "class=draftbar" in p.read_text(), p
+
+
+def test_pages_stay_small(built):
+    out, _ = built
+    for p in out.rglob("*.html"):
+        assert p.stat().st_size < 200_000, p
+
+
+def test_a_build_outside_git_falls_back_to_id_order(tmp_path, smoke_circuit, monkeypatch):
+    monkeypatch.setattr(verify, "load_suite", lambda s=no_baselines()[1]: s)
+    root = tmp_path / "repo"
+    add(root, "beta-entry", smoke_circuit)
+    add(root, "alpha-entry", smoke_circuit)
+    board = build.build(tmp_path / "site", root=root)
+    assert board["merged_order"] == ["alpha-entry", "beta-entry"]
+
+
+def test_the_build_fails_without_its_baselines(tmp_path, smoke_circuit):
+    root = tmp_path / "repo"
+    add(root, "alpha-entry", smoke_circuit)
+    with pytest.raises(ValueError, match="baselines missing"):
+        build.build(tmp_path / "site", root=root)
+
+
+def test_merge_order_follows_main_not_branch_commit_dates(tmp_path, smoke_circuit, monkeypatch):
+    import subprocess
+    monkeypatch.setattr(verify, "load_suite", lambda s=no_baselines()[1]: s)
+    root = tmp_path / "repo"
+    root.mkdir()
+    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.org", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@example.org", "HOME": str(tmp_path), "PATH": __import__("os").environ["PATH"]}
+    def git(*a, date=None):
+        e = dict(env, **({"GIT_COMMITTER_DATE": date, "GIT_AUTHOR_DATE": date} if date else {}))
+        subprocess.run(["git", "-C", str(root), *a], check=True, capture_output=True, env=e)
+    git("init", "-q", "-b", "main")
+    git("commit", "-q", "--allow-empty", "-m", "start", date="2026-01-01T00:00:00")
+    git("checkout", "-q", "-b", "pr2")
+    add(root, "late-entry", smoke_circuit)
+    git("add", "-A")
+    git("commit", "-q", "-m", "backdated", date="2026-01-02T00:00:00")  # a date the contributor chose
+    git("checkout", "-q", "main")
+    add(root, "first-entry", smoke_circuit)
+    git("add", "-A")
+    git("commit", "-q", "-m", "first", date="2026-02-01T00:00:00")
+    git("merge", "-q", "--no-ff", "pr2", "-m", "merge pr2", date="2026-03-01T00:00:00")
+    board = site_data.load_board(root)
+    assert board["merged_order"] == ["first-entry", "late-entry"]
+
+
+def test_a_malformed_but_accepted_envelope_does_not_break_the_build(tmp_path, smoke_circuit, monkeypatch):
+    monkeypatch.setattr(verify, "load_suite", lambda s=no_baselines()[1]: s)
+    root = tmp_path / "repo"
+    add(root, "odd-tags", smoke_circuit)
+    p = root / "submissions" / "odd-tags" / "submission.json"
+    env = json.loads(p.read_text()); env["method"] = {"name": "m", "tags": 5}
+    p.write_text(json.dumps(env) + "\n")
+    (root / "submissions" / "deep").mkdir()
+    (root / "submissions" / "deep" / "submission.json").write_text("[" * 100000 + "]" * 100000)
+    (root / "submissions" / "deep" / "circuit.txt").write_text("x\n")
+    board = build.build(tmp_path / "site", root=root)
+    assert board["entries"]["odd-tags"]["receipt"]["passed"]
+    assert board["entries"]["deep"]["level"] == "invalid"
+
+
+def test_rules_show_the_bar_as_a_percentage(built):
+    out, board = built
+    rules = (out / "rules.html").read_text()
+    assert "at least 5%" in rules and "at least 0.05" not in rules
+    assert "<p>.</p>" not in rules and ".." not in rules.split("Evolution times")[-1][:400]
+
+
+def test_missing_values_render_as_a_dash():
+    import site_pages
+    assert site_pages.num(None) == "-" and site_pages.num(1234) == "1,234"
+    assert site_pages.percent("0.05") == "5%" and site_pages.percent("0.125") == "12.5%"
+
+
+def test_submit_template_is_canonical_json():
+    import json
+    import pathlib
+    import re
+    text = (pathlib.Path(__file__).resolve().parent.parent / "SUBMIT.md").read_text()
+    block = re.search(r"```json\n(.*?)\n```", text, re.S).group(1)
+    assert block == json.dumps(json.loads(block), indent=1, ensure_ascii=False)
