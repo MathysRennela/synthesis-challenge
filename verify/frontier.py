@@ -29,8 +29,19 @@ OBJECTIVES = ("t_count", "t_depth", "ancillas")
 
 
 def vector(entry: dict):
+    """(t_count, t_depth, ancillas) as exact integers. Anything else is refused, never coerced."""
     r = entry["resources"]
-    return tuple(int(r[k]) for k in OBJECTIVES)
+    v = tuple(r[k] for k in OBJECTIVES)
+    if not all(isinstance(x, int) and not isinstance(x, bool) and x >= 0 for x in v):
+        raise ValueError(f"resources must be non-negative integers, got {v!r}")
+    return v
+
+
+def exact_bar(bar):
+    """The find bar as an exact Fraction. A float is refused: 0.05 is not exactly 1/20."""
+    if isinstance(bar, float):
+        raise TypeError("the find bar must be exact: pass a string such as \"0.05\" or a Fraction, not a float")
+    return Fraction(bar)
 
 
 def weakly_dominates(a, b) -> bool:
@@ -78,6 +89,7 @@ def find_verdict(candidate: dict, find_frontier, bar: Fraction):
     order, every axis on which the candidate clears the bar against some
     Find-frontier point it weakly dominates.
     """
+    bar = exact_bar(bar)
     if not candidate.get("passed"):
         return {"is_find": False, "witness": None, "reason": "not a valid entry", "advances_by": []}
     new = vector(candidate)
@@ -137,7 +149,7 @@ def replay(baselines, merged, bar):
     dups = sorted({i for i in ids if ids.count(i) > 1})
     if dups:
         raise ValueError(f"duplicate submission_id in replay: {dups}")
-    bar = Fraction(bar)
+    bar = exact_bar(bar)
     accepted = [b for b in baselines if b.get("passed")]
     levels = {}
     for entry in merged:

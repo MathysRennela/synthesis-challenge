@@ -92,10 +92,23 @@ def test_manifest_integrity_reference_check_and_identity_floor():
     for tid, meta in manifest["tasks"].items():
         task, _ = verify.load_task(tid)
         assert task["id"] == tid
-        assert meta["expm_vs_eigh_delta"] < 1e-12
+        assert meta["expm_vs_eigh_below"] == 1e-12
         assert task["identity_circuit_error"] >= floor
         assert task["target_qubits"] + task["max_ancillas"] <= SUITE["max_total_qubits"]
         assert 0 < task["max_dense_ops"] <= task["max_gates"]
+
+
+def test_build_suite_reproduces_the_committed_suite(tmp_path, monkeypatch, capsys):
+    import shutil
+    suite_dir = tmp_path / "suite"
+    shutil.copytree(SUITE_DIR / "hamiltonians", suite_dir / "hamiltonians")
+    shutil.copy(SUITE_DIR / "suite.json", suite_dir / "suite.json")
+    monkeypatch.setattr(build_suite, "SUITE", suite_dir)
+    build_suite.main()
+    capsys.readouterr()
+    for rel in ["suite.json"] + [f"tasks/{p.name}" for p in (SUITE_DIR / "tasks").glob("*.json")]:
+        assert (suite_dir / rel).read_bytes() == (SUITE_DIR / rel).read_bytes(), rel
+    assert sorted(p.name for p in (suite_dir / "tasks").iterdir()) == sorted(p.name for p in (SUITE_DIR / "tasks").iterdir())
 
 
 def test_manifest_is_pinned_in_suite_json():
@@ -121,6 +134,58 @@ def test_task_and_manifest_edited_together_are_caught(tmp_path, monkeypatch):
     mpath.write_text(json.dumps(manifest, indent=1) + "\n")
     with pytest.raises(RuntimeError, match="tasks_manifest_sha256"):
         verify.load_task(SMOKE)
+
+
+def test_symlinked_parent_directory_is_refused(tmp_path, valid_h2_circuit):
+    real_parent = tmp_path / "real"
+    real_parent.mkdir()
+    write_submission(real_parent, "entry", valid_h2_circuit)
+    (tmp_path / "submissions").symlink_to(real_parent)
+    res = verify.verify_submission_dir(tmp_path / "submissions" / "entry")
+    assert not res["passed"] and "real directory" in res["reason"]
+
+
+def test_unreadable_circuit_gets_a_rejection_receipt(tmp_path, valid_h2_circuit):
+    if os.geteuid() == 0:
+        pytest.skip("root can read a mode-000 file")
+    d = write_submission(tmp_path, "unreadable", valid_h2_circuit)
+    (d / "circuit.txt").chmod(0)
+    try:
+        res = verify.verify_submission_dir(d)
+    finally:
+        (d / "circuit.txt").chmod(0o644)
+    assert not res["passed"] and "cannot be read" in res["reason"]
+
+
+@pytest.mark.parametrize("authors", [[], ["someone"], ["@bad_name"], ["@-x"], ["@" + "a" * 40], [7], "@someone"])
+def test_authors_must_be_github_handles(tmp_path, valid_h2_circuit, authors):
+    c = valid_h2_circuit
+    text = verify.dumps_circuit(c["task_id"], c["n_qubits"], c["gates"])
+    env = {**valid_envelope("handles", c, text), "authors": authors}
+    res = verify.verify_submission_dir(write_submission(tmp_path, "handles", c,
+                                                       envelope_bytes=(json.dumps(env, indent=1) + "\n").encode()))
+    assert not res["passed"] and "GitHub handles" in res["reason"]
+
+
+def test_baseline_status_comes_from_the_suite(tmp_path, valid_h2_circuit):
+    c = valid_h2_circuit
+    text = verify.dumps_circuit(c["task_id"], c["n_qubits"], c["gates"])
+    claimed = {**valid_envelope("not-a-baseline", c, text), "baseline": True}
+    res = verify.verify_submission_dir(write_submission(tmp_path, "not-a-baseline", c,
+                                                       envelope_bytes=(json.dumps(claimed) + "\n").encode()))
+    assert not res["passed"] and "listed under baselines" in res["reason"]
+    listed = SUITE["baselines"][0]
+    unflagged = valid_envelope(listed, c, text)
+    res = verify.verify_submission_dir(write_submission(tmp_path, listed, c,
+                                                       envelope_bytes=(json.dumps(unflagged) + "\n").encode()))
+    assert not res["passed"] and "listed under baselines" in res["reason"]
+    assert verify.verify_submission_dir(write_submission(tmp_path, "plain-entry", c))["baseline"] is False
+
+
+@pytest.mark.parametrize("gates", [[["T", 0.0]], [["T", True]], [["Rz", 0]], [["CNOT", 1, 1]], [["H", 9]], [["H"]]])
+def test_dumps_circuit_refuses_malformed_gates(gates):
+    with pytest.raises(ValueError):
+        verify.dumps_circuit(SMOKE, 4, gates)
 
 
 def test_symlinked_submission_directory_is_refused(tmp_path, valid_h2_circuit):
@@ -525,6 +590,38 @@ def test_baseline_cells_cover_each_ancilla_budget(baseline_receipts):
         assert sorted(cells) == list(range(t["max_ancillas"] + 1))
         top = {e["submission_id"] for e in cells[t["max_ancillas"]]}
         assert top == {e["submission_id"] for e in frontier.pareto_frontier(entries)}
+
+
+def test_the_find_bar_must_be_exact():
+    base = [entry("base", 100, 100, 0)]
+    levels, _ = frontier.replay(base, [entry("x", 95, 100, 0)], "0.05")
+    assert levels["x"]["level"] == "find"  # exactly 5%
+    with pytest.raises(TypeError):
+        frontier.replay(base, [entry("x", 95, 100, 0)], 0.05)
+    with pytest.raises(TypeError):
+        frontier.find_verdict(entry("x", 95, 100, 0), base, 0.05)
+
+
+@pytest.mark.parametrize("bad", [9.9, True, "3", -1])
+def test_resources_must_be_exact_integers(bad):
+    with pytest.raises(ValueError):
+        frontier.vector(entry("x", bad, 1, 0))
+
+
+def test_grouped_variant_merges_adjacent_halves_of_a_group(synth, monkeypatch):
+    task, _ = verify.load_task(SMOKE)
+    calls = []
+    real = baselines.pauli_gadget
+    monkeypatch.setattr(baselines, "pauli_gadget",
+                        lambda p, ang, *a, **k: calls.append(p) or real(p, ang, *a, **k))
+    steps = 3
+    baselines.build_trotter_circuit(task, synth, steps=steps, precision=1e-3, variant="trotter2-gridsynth-grouped")
+    non_id = [(p, c) for p, c in task["terms"] if set(p) != {"I"}]
+    sizes = [len(g) for g in baselines.commuting_groups(non_id)]
+    assert len(sizes) > 1
+    # Forward and back each step, minus the last group's pair inside each step
+    # and the first group's pair across each step boundary.
+    assert len(calls) == 2 * steps * sum(sizes) - steps * sizes[-1] - (steps - 1) * sizes[0]
 
 
 def test_replay_rejects_duplicate_or_missing_submission_ids():

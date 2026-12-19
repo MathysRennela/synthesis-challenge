@@ -76,6 +76,8 @@ MAX_ENVELOPE_BYTES = 256 * 1024
 # Submission ids are lowercase [a-z0-9-], so an id is also a safe directory name.
 SUBMISSION_ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,127}")
 TASK_ID_RE = re.compile(r"[a-z0-9][a-z0-9.-]{0,199}")
+# A GitHub handle with its "@": 1-39 letters, digits or single hyphens, no leading or trailing hyphen.
+AUTHOR_RE = re.compile(r"@[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}")
 _INDEX = r"(0|[1-9][0-9]{0,2})"
 GATE_1Q_RE = re.compile(r"(H|S|Sdg|X|Y|Z|T|Tdg) " + _INDEX)
 GATE_2Q_RE = re.compile(r"(CNOT|CZ) " + _INDEX + " " + _INDEX)
@@ -216,8 +218,19 @@ def parse_circuit_text(raw: bytes):
     return {"task_id": lines[1][5:], "n_qubits": int(m.group(1)), "gates": gates}
 
 
+def _is_index(x):
+    return isinstance(x, int) and not isinstance(x, bool) and x >= 0
+
+
 def dumps_circuit(task_id: str, n_qubits: int, gates) -> str:
-    """The one valid spelling of a circuit as circuit.txt."""
+    """The one valid spelling of a circuit as circuit.txt. Raises ValueError on a malformed gate."""
+    if not (isinstance(task_id, str) and TASK_ID_RE.fullmatch(task_id)) or not _is_index(n_qubits):
+        raise ValueError("dumps_circuit: malformed task id or qubit count")
+    for g in gates:
+        name, qs = g[0], list(g[1:])
+        arity = 1 if name in ALLOWED_1Q else 2 if name in ALLOWED_2Q else 0
+        if len(qs) != arity or not all(_is_index(q) and q < n_qubits for q in qs) or len(set(qs)) != len(qs):
+            raise ValueError(f"dumps_circuit: malformed gate {g!r}")
     body = "".join(" ".join(str(x) for x in g) + "\n" for g in gates)
     return f"{CIRCUIT_MAGIC}\ntask {task_id}\nqubits {n_qubits}\n{body}"
 
@@ -628,7 +641,10 @@ def _read_regular(path, cap, what):
         return f"{what} must be a regular file, not a symlink, FIFO or device"
     if st.st_size > cap:
         return f"{what} is {st.st_size} bytes, over the {cap}-byte cap"
-    return pathlib.Path(path).read_bytes()
+    try:
+        return pathlib.Path(path).read_bytes()
+    except OSError as e:
+        return f"{what} cannot be read ({e.strerror or e})"
 
 
 def verify_circuit_bytes(raw: bytes, *, submission_id=None):
@@ -661,6 +677,12 @@ def check_envelope(env: dict, sub_id: str, circuit: dict, artifact_sha256: str, 
         return f"submission_id {env.get('submission_id')!r} must equal the directory name {sub_id!r}"
     if env.get("challenge_id") != CHALLENGE_ID:
         return f"challenge_id must be {CHALLENGE_ID!r}"
+    authors = env.get("authors")
+    if (not isinstance(authors, list) or not authors
+            or not all(isinstance(a, str) and AUTHOR_RE.fullmatch(a) for a in authors)):
+        return "authors must be a non-empty list of GitHub handles written with their @, such as \"@octocat\""
+    if (env.get("baseline") is True) != (sub_id in suite.get("baselines", [])):
+        return "baseline must be true exactly for the submission ids listed under baselines in suite.json"
     want_task = f"{circuit['task_id']}@{suite['version']}"
     if env.get("task_ids") != [want_task]:
         return f"task_ids must be [{want_task!r}], the task this circuit names at this suite version"
@@ -677,8 +699,12 @@ def verify_submission_dir(path):
     t0 = time.perf_counter()
     path = pathlib.Path(path)
     try:
-        if not stat.S_ISDIR(os.lstat(path).st_mode):
-            return _rejection("the submission must be a real directory, not a symlink or a file", t0)
+        # The directory and the one holding it (submissions/) must both be real:
+        # a symlink at either level would let one id verify as another.
+        for p in (path, path.absolute().parent):
+            if not stat.S_ISDIR(os.lstat(p).st_mode):
+                return _rejection("the submission must be a real directory, not a symlink or a file, "
+                                  "inside a real directory", t0)
     except FileNotFoundError:
         return _rejection("the submission directory is missing", t0)
     sub_id = path.absolute().name
@@ -701,7 +727,8 @@ def verify_submission_dir(path):
     if reason:
         return _rejection(reason, t0, submission_id=sub_id, artifact_sha256=artifact)
     res = verify_circuit(circuit, submission_id=sub_id, artifact_sha256=artifact)
-    res["baseline"] = env.get("baseline") is True
+    # Baseline status comes from the trusted suite, never from the envelope.
+    res["baseline"] = sub_id in load_suite().get("baselines", [])
     return res
 
 

@@ -2,7 +2,7 @@
  "suite_version": "0.1.0-draft",
  "tasks": {
   "molecular-evolution.h2-4q-uncontrolled-t1-eps1e-3": {
-   "sha256": "867a0b068b62bfe99b6248d903b954932e0eee02333c0b000418b50de02fda78",
+   "sha256": "213796f616836094e963abed8d6850b1cc3fb9648d43ce7c3016e481839254fe",
    "track": "molecular-evolution",
    "role": "smoke",
    "target_qubits": 4,
@@ -13,11 +13,11 @@
    "t": 1.0,
    "epsilon": 0.001,
    "ground_state_energy": -1.13727017,
-   "identity_circuit_error": 0.9839280512372542,
-   "expm_vs_eigh_delta": 1.5221860671262483e-15
+   "identity_circuit_error": 0.9839280512,
+   "expm_vs_eigh_below": 1e-12
   },
   "molecular-evolution.h4-chain-8q-uncontrolled-t0.1-eps1e-3": {
-   "sha256": "3498c36370894479a1e665111115e789140560a5879d50cff91099369e017540",
+   "sha256": "77ffac47bb836e2f5c0ab8b9b92f90dc18e64a25510659401f74d843212f6b8a",
    "track": "molecular-evolution",
    "role": "scored",
    "target_qubits": 8,
@@ -28,11 +28,11 @@
    "t": 0.1,
    "epsilon": 0.001,
    "ground_state_energy": -2.16638745,
-   "identity_circuit_error": 0.2511823656414855,
-   "expm_vs_eigh_delta": 2.370552408411046e-14
+   "identity_circuit_error": 0.2511823656,
+   "expm_vs_eigh_below": 1e-12
   },
   "molecular-evolution.lih-8q-controlled-t0.1-eps1e-3": {
-   "sha256": "6b712c7960a983e0a717dfd446872b39fd14cc614e8301cd3542ac43b1aa76ad",
+   "sha256": "5e1d806285f8f6c5f956af540e34d4e15818230d3c7a0751ddeacbf0226f4ca2",
    "track": "molecular-evolution",
    "role": "scored",
    "target_qubits": 9,
@@ -43,11 +43,11 @@
    "t": 0.1,
    "epsilon": 0.001,
    "ground_state_energy": -7.86384169,
-   "identity_circuit_error": 0.39066416230372963,
-   "expm_vs_eigh_delta": 1.0835267015521177e-14
+   "identity_circuit_error": 0.3906641623,
+   "expm_vs_eigh_below": 1e-12
   },
   "lattice-evolution.hubbard-2x2-8q-uncontrolled-t0.25-eps1e-3": {
-   "sha256": "0659eeae4728ce281f8a1d2c484c9faee1e14e81e196534b213600b911bc00d5",
+   "sha256": "d8e07a6d5e2f7e8d0cbc0262a74709dfcf912adc6826685380172524e9767035",
    "track": "lattice-evolution",
    "role": "scored",
    "target_qubits": 8,
@@ -58,11 +58,11 @@
    "t": 0.25,
    "epsilon": 0.001,
    "ground_state_energy": -3.62721301,
-   "identity_circuit_error": 1.3916474843599713,
-   "expm_vs_eigh_delta": 3.396863351554148e-14
+   "identity_circuit_error": 1.3916474844,
+   "expm_vs_eigh_below": 1e-12
   },
   "lattice-evolution.hubbard-1x4-8q-controlled-t0.25-eps1e-3": {
-   "sha256": "0f0201668341d0b03dbbf671822098b3f0499b92d20f79b5ca4fc315b3dd49ff",
+   "sha256": "d870d071917220d39913b72e7c6b27fed6e7ef399bca4e04642635d500806961",
    "track": "lattice-evolution",
    "role": "scored",
    "target_qubits": 9,
@@ -73,11 +73,11 @@
    "t": 0.25,
    "epsilon": 0.001,
    "ground_state_energy": -3.06953536,
-   "identity_circuit_error": 1.2842899772961243,
-   "expm_vs_eigh_delta": 4.247009480467077e-15
+   "identity_circuit_error": 1.2842899773,
+   "expm_vs_eigh_below": 1e-12
   },
   "lattice-evolution.heisenberg-10q-uncontrolled-t0.2-eps1e-3": {
-   "sha256": "f63ea8d2682aa43c18c7ec8fd410179dc9b73ee91072a54d24959a7113b0b1f9",
+   "sha256": "1ba3a99e7990bcd759f30f2b62d77f748dedaf3c22626f885d28d0418b32f18c",
    "track": "lattice-evolution",
    "role": "scored",
    "target_qubits": 10,
@@ -88,8 +88,8 @@
    "t": 0.2,
    "epsilon": 0.001,
    "ground_state_energy": -17.03214083,
-   "identity_circuit_error": 1.9975005207899326,
-   "expm_vs_eigh_delta": 1.6402923734363345e-14
+   "identity_circuit_error": 1.9975005208,
+   "expm_vs_eigh_below": 1e-12
   }
  }
 }

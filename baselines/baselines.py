@@ -53,7 +53,7 @@ BASELINE_AUTHOR = "@mathysrennela"
 VARIANT_SLUG = {"trotter2-gridsynth": "term-ordered", "trotter2-gridsynth-grouped": "commuting-groups",
                 "trotter2-gridsynth-fanout": "ancilla-fanout"}
 VARIANT_TAG = {"trotter2-gridsynth": "trotter-product", "trotter2-gridsynth-grouped": "commuting-groups",
-               "trotter2-gridsynth-fanout": "trotter-product"}
+               "trotter2-gridsynth-fanout": "commuting-groups"}
 
 INV_1Q = {"H": "H", "X": "X", "Y": "Y", "Z": "Z", "S": "Sdg", "Sdg": "S", "T": "Tdg", "Tdg": "T"}
 
@@ -300,11 +300,22 @@ def build_trotter_circuit(task: dict, synth, *, steps: int, precision: float, va
 
     dt = float(task["t"]) / steps
     if grouped:
-        blocks = [layer for g in commuting_groups(non_id) for layer in disjoint_layers(g)]
-        half = [(layer, dt) for layer in blocks]
-        sweep = half + [(layer, dt) for layer in reversed(blocks)]
+        groups = commuting_groups(non_id)
+        layers = [disjoint_layers(g) for g in groups]
+        # Each step sweeps the groups forward then back. The last group's two
+        # halves meet inside a step and the first group's meet across steps;
+        # every term of a group commutes with the rest of it, so two adjacent
+        # halves are exactly that group at twice the angle, as in the
+        # term-ordered branch below.
+        seq = []
         for _ in range(steps):
-            for layer, mult in sweep:
+            for gi in list(range(len(groups))) + list(reversed(range(len(groups)))):
+                if seq and seq[-1][0] == gi:
+                    seq[-1][1] += dt
+                else:
+                    seq.append([gi, dt])
+        for gi, mult in seq:
+            for layer in layers[gi]:
                 for k, (p, c) in enumerate(layer):
                     gates.extend(pauli_gadget(p, c * mult, synth, precision,
                                               ctrl_qubit=ctrl_pool[k % len(ctrl_pool)], **kw))
@@ -411,8 +422,10 @@ def envelope(task, suite, sid, variant, circuit_text, params, *, source_reposito
         "method": {"name": "second-order Trotter + gridsynth (Ross-Selinger)", "tags": [VARIANT_TAG[variant]]},
         "recipe": {"script": "baselines/baselines.py", "variant": variant, "steps": params["steps"],
                    "rotation_precision": params["rotation_precision"], "pygridsynth": params["pygridsynth"]},
+        # Machine-dependent figures such as tuning time stay out, so a retune
+        # reproduces the envelope byte for byte.
         "self_reported": {k: params[k] for k in ("rotations", "identity_rotations", "identity_term_fraction",
-                                                 "achieved_over_epsilon", "tuning_seconds") if k in params},
+                                                 "achieved_over_epsilon") if k in params},
         "artifact": {"kind": "synthesis-circuit", "path": verify.CIRCUIT_FILE,
                      "sha256": verify.sha256_bytes(circuit_text.encode("ascii"))},
         "provenance": {"source_repository": source_repository, "source_revision": source_revision},

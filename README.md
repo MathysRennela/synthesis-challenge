@@ -41,7 +41,7 @@ One directory per entry, `submissions/<id>/`, with `<id>` in lowercase `[a-z0-9-
   ```
 
   The grammar is strict: ASCII with LF line endings, one space between fields, no blank lines or comments. Each circuit therefore has one valid spelling, and its SHA-256 is its fingerprint.
-- `submission.json`: the common envelope, with your GitHub handle in `authors`, the task, the method and the SHA-256 of `circuit.txt`.
+- `submission.json`: the common envelope, with your GitHub handle in `authors` (written with its `@`), the task, the method and the SHA-256 of `circuit.txt`. Only the ids listed under `baselines` in `suite/suite.json` are baselines, and only they may set `"baseline": true`.
 
 The 14 baselines under `submissions/baseline-*` are examples of both files. They are second-order Trotter with gridsynth rotations, tuned against the verifier.
 
