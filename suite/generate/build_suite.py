@@ -41,7 +41,7 @@ def h2_sto3g_jw():
     """Exact 4-qubit H2 STO-3G Hamiltonian at R = 0.7414 A under Jordan-Wigner.
 
     Standard literature coefficients (O'Malley et al., PRX 2016 / OpenFermion);
-    ground-state energy in the 2-electron sector is -1.13728 Ha.
+    ground-state energy in the 2-electron sector is -1.13727 Ha (the full-CI value at 0.7414 A).
     """
     return [
         ("IIII", -0.0988639693354571),
