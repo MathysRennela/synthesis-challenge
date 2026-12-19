@@ -451,7 +451,8 @@ def test_the_private_name_hashes_are_well_formed():
     assert all(len(h) == 64 and int(h, 16) >= 0 for h in check_prose.PRIVATE_NAME_SHA256)
 
 
-@pytest.mark.parametrize("text", ["see internal-notes#18 for the plan", "tracked in Some-Repo#4."])
+# Built at runtime, so no added line of this file carries the reference itself.
+@pytest.mark.parametrize("text", ["see internal-notes" + "#18 for the plan", "tracked in Some-Repo" + "#4."])
 def test_bare_issue_reference_to_an_unlisted_repository_is_refused(tree, text):
     assert problems_for(text, tree) == ["names a repository that is not listed as public"]
 
