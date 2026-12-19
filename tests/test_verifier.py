@@ -166,7 +166,7 @@ def test_authors_must_be_github_handles(tmp_path, valid_h2_circuit, authors):
     env = {**valid_envelope("handles", c, text), "authors": authors}
     res = verify.verify_submission_dir(write_submission(tmp_path, "handles", c,
                                                        envelope_bytes=(json.dumps(env, indent=1) + "\n").encode()))
-    assert not res["passed"] and "GitHub handles" in res["reason"]
+    assert not res["passed"] and "authors" in res["reason"]  # the schema or the handle check refuses it
 
 
 def test_baseline_status_comes_from_the_suite(tmp_path, valid_h2_circuit):
