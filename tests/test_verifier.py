@@ -33,7 +33,7 @@ def synth():
 @pytest.fixture(scope="module")
 def valid_h2_circuit(synth):
     task, _ = verify.load_task(SMOKE)
-    return baselines.build_trotter_circuit(task, synth, steps=6, precision=1e-5,
+    return baselines.build_trotter_circuit(task, synth, steps=12, precision=1e-5,
                                            variant="trotter2-gridsynth", submission_id="test-valid-h2")
 
 
@@ -197,7 +197,7 @@ def test_symlinked_submission_directory_is_refused(tmp_path, valid_h2_circuit):
 
 
 def test_identity_error_matches_direct_minimisation():
-    task, _ = verify.load_task("molecular-evolution.lih-8q-controlled-t0.1-eps1e-3")
+    task, _ = verify.load_task("molecular-evolution.lih-8q-controlled-t0.63-eps1e-3")
     U = verify.target_unitary(task)
     V = np.eye(U.shape[0], dtype=np.complex128)
     direct = verify.phase_invariant_isometry_error(V, np.arange(U.shape[0]), U)["achieved_error"]
@@ -747,7 +747,7 @@ def test_gridsynth_sequences_are_accurate_and_exact_angles_are_exact(synth):
 
 
 def test_commuting_groups_are_mutually_commuting():
-    task, _ = verify.load_task("molecular-evolution.h4-chain-8q-uncontrolled-t0.1-eps1e-3")
+    task, _ = verify.load_task("molecular-evolution.h4-chain-8q-uncontrolled-t0.62-eps1e-3")
     terms = [(p, c) for p, c in task["terms"] if set(p) != {"I"}]
     groups = baselines.commuting_groups(terms)
     assert sum(len(g) for g in groups) == len(terms)
@@ -878,7 +878,7 @@ def test_dense_op_count_follows_the_adr_rule():
 
 
 def test_heisenberg_has_no_ancillas():
-    task, _ = verify.load_task("lattice-evolution.heisenberg-10q-uncontrolled-t0.2-eps1e-3")
+    task, _ = verify.load_task("lattice-evolution.heisenberg-10q-uncontrolled-t0.11-eps1e-3")
     assert task["max_ancillas"] == 0
 
 

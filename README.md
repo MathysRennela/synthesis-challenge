@@ -34,7 +34,7 @@ One directory per entry, `submissions/<id>/`, with `<id>` in lowercase `[a-z0-9-
 
   ```text
   synthesis-circuit 2
-  task molecular-evolution.h2-4q-uncontrolled-t1-eps1e-3
+  task molecular-evolution.h2-4q-uncontrolled-t1.5-eps1e-3
   qubits 4
   0 HT
   CNOT 0 1
