@@ -31,12 +31,12 @@ def write(out: pathlib.Path, rel: str, text: str, pages: list):
         pages.append(rel)
 
 
-def build(out, root=ROOT):
+def build(out, root=ROOT, *, cache_dir=None, jobs=None):
     out = pathlib.Path(out)
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
-    board = load_board(root)
+    board = load_board(root, cache_dir=cache_dir, jobs=jobs)
     status = board["suite"].get("status")
     pages = []
     write(out, "style.css", site_assets.CSS + site_assets.SYNTH_CSS, pages)
@@ -66,8 +66,10 @@ def build(out, root=ROOT):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
+    ap.add_argument("--cache-dir", help="content-addressed receipt memo directory")
+    ap.add_argument("--jobs", type=int, default=0, help="parallel verifier workers (0 = auto CPU count)")
     args = ap.parse_args()
-    board = build(args.out)
+    board = build(args.out, cache_dir=args.cache_dir, jobs=args.jobs)
     print(f"built {len(board['entries'])} entries over {len(board['tasks'])} tasks into {args.out}")
 
 
