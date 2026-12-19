@@ -148,7 +148,8 @@ def task_page(board, tid):
                  f"frontier</summary>{TABLE_HEAD}{''.join(entry_row(ents[s], rel) for s in ids)}</tbody></table>"
                  "</details>")
     P.append("</div>")
-    P.append("<h2>Best T-count after each merge</h2>" + running_best_svg(tb))
+    P.append("<h2>Best T-count after each merge</h2>" + (running_best_svg(tb) if tb["submissions"] else
+             "<p>No merged submissions yet: the baselines set the bar.</p>"))
     P.append("<h2>All entries</h2>" + TABLE_HEAD + "".join(entry_row(e, rel) for e in tb["baselines"])
              + "".join(entry_row(e, rel) for e in reversed(tb["submissions"])) + "</tbody></table>")
     P.append(_close(rel))

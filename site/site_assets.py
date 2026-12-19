@@ -1054,7 +1054,9 @@ SYNTH_CSS = f"""
 .lvl.valid{{background:transparent}}
 .lvl.baseline{{background:#eee;color:#333}}
 .adv{{font-size:12px;color:{ACCENT};font-weight:700}}
-table.board{{width:100%;border-collapse:collapse;font-size:14px}}
+table.board{{width:100%;border-collapse:collapse;font-size:14px;table-layout:auto}}
+table.board td:first-child{{word-break:break-all;min-width:14ch}}
+table.board td{{overflow:visible;white-space:normal}}
 table.board th,table.board td{{padding:6px 8px;border-bottom:1px solid #e5e5e5;text-align:left}}
 table.board td.num,table.board th.num{{text-align:right;font-variant-numeric:tabular-nums}}
 dl.facts{{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;font-size:14px}}
