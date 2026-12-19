@@ -21,11 +21,15 @@ qubits <total qubits, ancillas included>
 <run lines and two-qubit lines>
 ```
 
-The format is strict, and each circuit has exactly one valid text. See [the README](README.md#a-submission) for the grammar. The easiest way is the `synth` CLI, which writes both files from a JSON gate list and verifies them:
+The format is strict, and each circuit has exactly one valid text. See [the README](README.md#a-submission) for the grammar and [`starter/`](starter/) for an end-to-end example. The easiest way is the `synth` CLI, which accepts either a JSON gate list (`--gates`) or an OpenQASM 2.0 Clifford+T file (`--qasm`), writes both files, verifies them, and reports whether your circuit advances the local Pareto frontier (pass `--dry-run` to test without writing, or `--training-regime general|instance_specific` to record the compiler regime):
 
 ```sh
+uv run --frozen python cli/synth.py tasks
+uv run --frozen python cli/synth.py frontier <task id>
 uv run --frozen python cli/synth.py new <task id> <id> --gates gates.json --author @you --method "what you did" --tag trotter-product
 ```
+
+To convert an OpenQASM 2.0 file to a JSON gate list directly, run `python cli/synth.py import-qasm circuit.qasm --out gates.json`.
 
 Or build a gate list and let the verifier write the file:
 

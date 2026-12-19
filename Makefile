@@ -4,7 +4,7 @@
 #   make verify ID=<id>            the verifier's receipt for submissions/<id>/
 #   make format                    rewrite submission.json files in canonical form
 #   make preflight AUTHOR=<login>  every pull-request check, run locally against origin/main
-#   make hooks                     run the offline preflight before every git push
+#   make hooks                     install the pre-commit and pre-push git hooks
 #   make site                      build the board into build/site
 
 .PHONY: test verify format preflight hooks site

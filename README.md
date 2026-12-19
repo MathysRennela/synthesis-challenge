@@ -59,9 +59,13 @@ The 11 baselines under `submissions/baseline-*` are examples of both files. They
 
 ```sh
 uv sync --frozen --group dev
+uv run --frozen python cli/synth.py tasks
+uv run --frozen python cli/synth.py hooks
 uv run --frozen python verify/verify.py submissions/baseline-h2-4q-commuting-groups/
 uv run --frozen pytest -q
 ```
+
+`cli/synth.py hooks` configures `.githooks/pre-commit` (a fast offline check on staged submission layout, canonical `submission.json` formatting, and `circuit.txt` grammar) and `.githooks/pre-push` (offline preflight). See [`starter/`](starter/) for an end-to-end synthesize → verify → compare → submit example.
 
 ## Pull requests
 
@@ -84,6 +88,8 @@ It then verifies each added submission with the base branch's verifier and suite
 | `suite/` | `suite.json`, the committed Hamiltonians, the task files and their generators |
 | `verify/` | the trusted verifier, the frontier and result levels, and the pull-request checks |
 | `site/` | the trusted board builder, deployed to GitHub Pages by `.github/workflows/site.yml` |
+| `cli/` | contributor CLI (`synth.py`) and OpenQASM 2.0 Clifford+T importer (`qasm_import.py`) |
+| `starter/` | minimal end-to-end starter script and quickstart guide |
 | `baselines/` | the script that tunes and rebuilds the baselines |
 | `submissions/` | every entry, baselines included |
 | `calibration/` | the cap calibration script |
