@@ -1,0 +1,43 @@
+{
+ "schema_version": "0.1.0",
+ "challenge_id": "ft.block-synthesis",
+ "challenge_version": "0.1.0-draft",
+ "track_id": "lattice-evolution",
+ "task_ids": [
+  "lattice-evolution.hubbard-1x4-8q-controlled-t0.25-eps1e-3@0.1.0-draft"
+ ],
+ "submission_id": "baseline-hubbard-1x4-8q-term-ordered",
+ "authors": [
+  "@mathysrennela"
+ ],
+ "baseline": true,
+ "method": {
+  "name": "second-order Trotter + gridsynth (Ross-Selinger)",
+  "tags": [
+   "trotter-product"
+  ]
+ },
+ "recipe": {
+  "script": "baselines/baselines.py",
+  "variant": "trotter2-gridsynth",
+  "steps": 6,
+  "rotation_precision": 5.232991146814947e-06,
+  "pygridsynth": "2.0.0"
+ },
+ "self_reported": {
+  "rotations": 555,
+  "identity_rotations": 0,
+  "identity_term_fraction": 0.0,
+  "achieved_over_epsilon": 0.8379989422992602,
+  "tuning_seconds": 165.1
+ },
+ "artifact": {
+  "kind": "synthesis-circuit",
+  "path": "circuit.txt",
+  "sha256": "88f75068c01a2c443074b0c0fda40412390f97dbce357de0878d3d4d5dd183b3"
+ },
+ "provenance": {
+  "source_repository": "https://github.com/unitaryfoundation/synthesis-challenge",
+  "source_revision": "d559e94785505c4b2bdeab67f3009463f24f24c9"
+ }
+}

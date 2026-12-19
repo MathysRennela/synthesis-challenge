@@ -1,0 +1,43 @@
+{
+ "schema_version": "0.1.0",
+ "challenge_id": "ft.block-synthesis",
+ "challenge_version": "0.1.0-draft",
+ "track_id": "molecular-evolution",
+ "task_ids": [
+  "molecular-evolution.lih-8q-controlled-t0.1-eps1e-3@0.1.0-draft"
+ ],
+ "submission_id": "baseline-lih-8q-ancilla-fanout",
+ "authors": [
+  "@mathysrennela"
+ ],
+ "baseline": true,
+ "method": {
+  "name": "second-order Trotter + gridsynth (Ross-Selinger)",
+  "tags": [
+   "trotter-product"
+  ]
+ },
+ "recipe": {
+  "script": "baselines/baselines.py",
+  "variant": "trotter2-gridsynth-fanout",
+  "steps": 1,
+  "rotation_precision": 2.3607330220238557e-05,
+  "pygridsynth": "2.0.0"
+ },
+ "self_reported": {
+  "rotations": 417,
+  "identity_rotations": 0,
+  "identity_term_fraction": 0.0,
+  "achieved_over_epsilon": 0.8308900502481275,
+  "tuning_seconds": 313.3
+ },
+ "artifact": {
+  "kind": "synthesis-circuit",
+  "path": "circuit.txt",
+  "sha256": "32fb58acd95b8d5a05e34334e2d0fd979a97559e918976fd9d57b973031bde1b"
+ },
+ "provenance": {
+  "source_repository": "https://github.com/unitaryfoundation/synthesis-challenge",
+  "source_revision": "d559e94785505c4b2bdeab67f3009463f24f24c9"
+ }
+}

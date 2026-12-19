@@ -1,0 +1,43 @@
+{
+ "schema_version": "0.1.0",
+ "challenge_id": "ft.block-synthesis",
+ "challenge_version": "0.1.0-draft",
+ "track_id": "lattice-evolution",
+ "task_ids": [
+  "lattice-evolution.heisenberg-10q-uncontrolled-t0.2-eps1e-3@0.1.0-draft"
+ ],
+ "submission_id": "baseline-heisenberg-10q-commuting-groups",
+ "authors": [
+  "@mathysrennela"
+ ],
+ "baseline": true,
+ "method": {
+  "name": "second-order Trotter + gridsynth (Ross-Selinger)",
+  "tags": [
+   "commuting-groups"
+  ]
+ },
+ "recipe": {
+  "script": "baselines/baselines.py",
+  "variant": "trotter2-gridsynth-grouped",
+  "steps": 14,
+  "rotation_precision": 5.803257949694197e-06,
+  "pygridsynth": "2.0.0"
+ },
+ "self_reported": {
+  "rotations": 1036,
+  "identity_rotations": 0,
+  "identity_term_fraction": 0.0,
+  "achieved_over_epsilon": 0.9726567142857542,
+  "tuning_seconds": 1147.1
+ },
+ "artifact": {
+  "kind": "synthesis-circuit",
+  "path": "circuit.txt",
+  "sha256": "fba8d69910fb17df461ca67ff3cf2472ad8c122476ad23cfd339eed6c2c26901"
+ },
+ "provenance": {
+  "source_repository": "https://github.com/unitaryfoundation/synthesis-challenge",
+  "source_revision": "d559e94785505c4b2bdeab67f3009463f24f24c9"
+ }
+}
