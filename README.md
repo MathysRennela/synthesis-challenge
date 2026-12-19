@@ -15,7 +15,7 @@ Two tracks group the tasks. Tracks are never ranked or summed; each task has its
 | `molecular-evolution` | LiH (2e, 4o), controlled | 8 + 1 | 3 | 0.1 | scored |
 | `lattice-evolution` | Fermi–Hubbard 2×2 plaquette | 8 | 4 | 0.25 | scored |
 | `lattice-evolution` | Fermi–Hubbard 1×4 chain, controlled | 8 + 1 | 3 | 0.25 | scored |
-| `lattice-evolution` | Heisenberg XXX chain with transverse field | 10 | 0 | 0.2 | scored |
+| `lattice-evolution` | Heisenberg XXX chain with a uniform Z field | 10 | 0 | 0.2 | scored |
 
 The task files are under [`suite/tasks/`](suite/tasks/), pinned by SHA-256 in `suite/tasks/MANIFEST.json`.
 

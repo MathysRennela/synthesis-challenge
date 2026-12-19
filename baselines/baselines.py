@@ -13,10 +13,14 @@ Second-order (symmetric) Trotter with Ross-Selinger rotation synthesis
                               controlled gadgets in one layer run in parallel,
                               then uncomputed back to |0>
 
-Each variant is tuned against the pinned verifier: for every Trotter step count
-it finds, by bisection on a fixed grid, the loosest global per-rotation
-precision that still gives eps_op + margin <= eps, and keeps the passing
-(steps, precision) with the lowest T-count. Setting precision from an analytic
+Each variant is tuned against the pinned verifier. For every Trotter step count
+it finds the global per-rotation precision that gives the cheapest circuit with
+eps_op + margin <= eps: a bisection on a fixed grid and a log-space refinement
+find the loosest passing point, and a scan of looser precisions beyond it
+keeps any cheaper point that also passes. Passing is not monotone in the
+precision, because gridsynth's output is discrete, so a looser precision can
+pass where a tighter one just failed. The tuner keeps the passing
+(steps, precision) with the lowest T-count, then T-depth. Setting precision from an analytic
 bound instead (eps / N per rotation) would leave most of the error budget
 unused, and re-tuning the baseline's own precision would then be a find.
 
@@ -65,6 +69,9 @@ INV_1Q = {"H": "H", "X": "X", "Y": "Y", "Z": "Z", "S": "Sdg", "Sdg": "S", "T": "
 # alone would leave re-tuning headroom.
 PRECISION_GRID = tuple(10.0 ** (-k / 4.0) for k in range(8, 37))  # 1e-2 .. 1e-9
 REFINE_STEPS = 7
+# Looser precisions tried beyond the refined one, as multiples of it. A point
+# that passes and is cheaper replaces it.
+LOOSER_SCAN = (1.1, 1.2, 1.3, 1.45, 1.6, 1.8, 2.0, 2.4, 3.0)
 MAX_STEPS = 24
 VARIANTS = ("trotter2-gridsynth", "trotter2-gridsynth-grouped", "trotter2-gridsynth-fanout")
 
@@ -354,13 +361,14 @@ def _identity_fraction(task, stats):
 
 
 def tune(task, U_tgt, msha, synth, variant, log=print):
-    """Lowest-T-count passing (steps, loosest precision) for one variant."""
+    """Cheapest passing (steps, precision) for one variant, by T-count then T-depth."""
     best = None
     worse_in_a_row = 0
     for steps in range(1, MAX_STEPS + 1):
         lo, hi, found = 0, len(PRECISION_GRID) - 1, None
-        # Bisection for the loosest passing precision (assumes pass is monotone in
-        # precision on the grid; checked below by confirming the neighbour fails).
+        # Bisection for the loosest passing grid point, then a refinement towards
+        # its failing neighbour. Passing is not monotone in precision, so the scan
+        # after them still looks further out.
         while lo <= hi:
             mid = (lo + hi) // 2
             circ, res, stats = _attempt(task, U_tgt, msha, synth, variant, steps, PRECISION_GRID[mid])
@@ -383,10 +391,16 @@ def tune(task, U_tgt, msha, synth, variant, log=print):
                     lo_ok, circ, res, stats, precision = trial, c2, r2, s2, 10.0 ** trial
                 else:
                     hi_bad = trial
+        cost = lambda r: (r["resources"]["t_count"], r["resources"]["t_depth"])  # noqa: E731
+        base_precision = precision
+        for factor in LOOSER_SCAN:
+            c2, r2, s2 = _attempt(task, U_tgt, msha, synth, variant, steps, base_precision * factor)
+            if r2 is not None and r2["passed"] and cost(r2) < cost(res):
+                circ, res, stats, precision = c2, r2, s2, base_precision * factor
         t = res["resources"]["t_count"]
         log(f"    steps={steps:2d}: precision={precision:.3e} T={t} "
             f"eps_op/eps={res['error']['achieved_error'] / task['epsilon']:.3f}")
-        if best is None or t < best[1]["resources"]["t_count"]:
+        if best is None or cost(res) < cost(best[1]):
             best = (circ, res, steps, precision, stats)
             worse_in_a_row = 0
         else:
@@ -496,7 +510,16 @@ def rebuild(ids=None):
             continue
         env = json.loads((d / verify.ENVELOPE_FILE).read_text())
         rec = env["recipe"]
-        task, _ = verify.load_task(env["task_ids"][0].split("@")[0])
+        suite_version = verify.load_suite()["version"]
+        task_id, _, task_version = env["task_ids"][0].partition("@")
+        # A rebuild only means something in the environment and suite the recipe names.
+        for what, recorded, current in (("pygridsynth", rec.get("pygridsynth"), version("pygridsynth")),
+                                        ("challenge_version", env.get("challenge_version"), suite_version),
+                                        ("task version", task_version, suite_version)):
+            if recorded != current:
+                raise SystemExit(f"{d.name}: recorded {what} {recorded!r} does not match {current!r}; "
+                                 "a rebuild here would not test the recipe")
+        task, _ = verify.load_task(task_id)
         circ = build_trotter_circuit(task, synth, steps=rec["steps"], precision=rec["rotation_precision"],
                                      variant=rec["variant"])
         text = verify.dumps_circuit(task["id"], circ["n_qubits"], circ["gates"])

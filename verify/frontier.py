@@ -83,30 +83,34 @@ def _cleared_axes(new, old, bar: Fraction):
 def find_verdict(candidate: dict, find_frontier, bar: Fraction):
     """Judge a candidate against the Find-frontier.
 
-    Returns {"is_find", "witness", "reason", "advances_by"}. `witness` names the
-    first Find-frontier point the candidate clears the bar against, and `reason`
-    gives the first cleared axis against it. `advances_by` lists, in OBJECTIVES
-    order, every axis on which the candidate clears the bar against some
-    Find-frontier point it weakly dominates.
+    Returns {"is_find", "witness", "reason", "advances_by", "witnesses"}.
+    `advances_by` lists, in OBJECTIVES order, every axis on which the candidate
+    clears the bar against some Find-frontier point it weakly dominates;
+    `witnesses` maps each of those axes to the first such point, so every listed
+    axis has its own supporting point. `witness` is the point that clears the
+    most axes (the first one on a tie), and `reason` gives its first cleared axis.
     """
     bar = exact_bar(bar)
     if not candidate.get("passed"):
         return {"is_find": False, "witness": None, "reason": "not a valid entry", "advances_by": []}
     new = vector(candidate)
-    witness, reason, cleared = None, None, set()
+    witness, reason, best, witnesses = None, None, 0, {}
     for point in find_frontier:
         old = vector(point)
         if not weakly_dominates(new, old):
             continue
         axes = _cleared_axes(new, old, bar)
-        if axes and witness is None:
-            witness, reason = point.get("submission_id", "unknown"), axes[0][1]
-        cleared.update(a for a, _ in axes)
+        pid = point.get("submission_id", "unknown")
+        if len(axes) > best:
+            witness, reason, best = pid, axes[0][1], len(axes)
+        for a, _ in axes:
+            witnesses.setdefault(a, pid)
     if witness is None:
-        return {"is_find": False, "witness": None, "advances_by": [],
+        return {"is_find": False, "witness": None, "advances_by": [], "witnesses": {},
                 "reason": "does not clear the find bar against any Find-frontier point"}
     return {"is_find": True, "witness": witness, "reason": reason,
-            "advances_by": [a for a in OBJECTIVES if a in cleared]}
+            "advances_by": [a for a in OBJECTIVES if a in witnesses],
+            "witnesses": {a: witnesses[a] for a in OBJECTIVES if a in witnesses}}
 
 
 def find_witness(candidate: dict, find_frontier, bar: Fraction):
@@ -161,7 +165,7 @@ def replay(baselines, merged, bar):
         if v["is_find"]:
             accepted.append(entry)
         levels[sid] = {"level": "find" if v["is_find"] else "valid", "find_witness": v["witness"],
-                       "find_reason": v["reason"], "advances_by": v["advances_by"]}
+                       "find_reason": v["reason"], "advances_by": v["advances_by"], "witnesses": v["witnesses"]}
 
     listed = [b for b in baselines if b.get("passed")] + [e for e in merged if e.get("passed")]
     on_frontier = {id(e) for e in pareto_frontier(listed)}

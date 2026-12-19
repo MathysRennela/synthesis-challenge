@@ -2,7 +2,7 @@
  "suite_version": "0.1.0-draft",
  "tasks": {
   "molecular-evolution.h2-4q-uncontrolled-t1-eps1e-3": {
-   "sha256": "213796f616836094e963abed8d6850b1cc3fb9648d43ce7c3016e481839254fe",
+   "sha256": "cb7cc6ca47bf9e6a42b245fc6a8ef11e26616b1ba8802c2d51cb34150fbe851e",
    "track": "molecular-evolution",
    "role": "smoke",
    "target_qubits": 4,
@@ -77,7 +77,7 @@
    "expm_vs_eigh_below": 1e-12
   },
   "lattice-evolution.heisenberg-10q-uncontrolled-t0.2-eps1e-3": {
-   "sha256": "1ba3a99e7990bcd759f30f2b62d77f748dedaf3c22626f885d28d0418b32f18c",
+   "sha256": "26b02ab4f3a67866616317276e4333ca4980d5d6028d4f259fd0d4434ca7d740",
    "track": "lattice-evolution",
    "role": "scored",
    "target_qubits": 10,

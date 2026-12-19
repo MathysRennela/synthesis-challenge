@@ -38,7 +38,7 @@ DERIVED_DECIMALS = 10
 REFERENCE_TOL = 1e-12
 
 def h2_sto3g_jw():
-    """Exact 4-qubit H2 STO-3G Hamiltonian at R = 0.735 A under Jordan-Wigner.
+    """Exact 4-qubit H2 STO-3G Hamiltonian at R = 0.7414 A under Jordan-Wigner.
 
     Standard literature coefficients (O'Malley et al., PRX 2016 / OpenFermion);
     ground-state energy in the 2-electron sector is -1.13728 Ha.
@@ -109,7 +109,11 @@ def fermi_hubbard_jw(n_sites, edges, t_hop=1.0, U=2.0):
 
 
 def heisenberg_1d(n_qubits, J=1.0, h=0.5):
-    """1D open-boundary Heisenberg XXX + transverse Z field."""
+    """1D open-boundary Heisenberg XXX chain with a uniform Z field, h * sum_i Z_i.
+
+    For an isotropic XXX chain the field direction is a choice of axis (SU(2)
+    symmetry), so a Z field is equivalent to any other uniform field.
+    """
     terms = []
     for i in range(n_qubits - 1):
         for op in ("X", "Y", "Z"):

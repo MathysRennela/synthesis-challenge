@@ -624,6 +624,44 @@ def test_grouped_variant_merges_adjacent_halves_of_a_group(synth, monkeypatch):
     assert len(calls) == 2 * steps * sum(sizes) - steps * sizes[-1] - (steps - 1) * sizes[0]
 
 
+def test_fast_path_room_covers_the_largest_margin():
+    # verify_circuit accepts the fast phase search only below 0.999 * epsilon. That
+    # never decides a near-threshold verdict while the largest margin any legal
+    # circuit can get stays below the 0.001 * epsilon of room.
+    m = SUITE["numerical_margin"]
+    for t in SUITE["tasks"]:
+        task, _ = verify.load_task(t["id"])
+        worst = max(m["floor"], m["drift_factor"] * SUITE["numerical_unitarity_tol"] + m["per_gate"] * task["max_gates"])
+        assert worst < 0.001 * task["epsilon"], t["id"]
+
+
+def test_lower_bound_counts_eigenvalues_outside_the_unit_circle():
+    n = 4
+    V = 1.1 * np.eye(n, dtype=np.complex128)
+    res = verify.phase_invariant_isometry_error(V, np.arange(n), np.eye(n, dtype=np.complex128))
+    assert res["lower_bound"] >= 0.1 - 1e-12
+    assert res["lower_bound"] <= res["achieved_error"] + 1e-12
+
+
+def test_every_reported_axis_has_a_supporting_witness():
+    ff = [entry("P", 1000, 500, 0), entry("Q", 500, 1000, 0)]
+    v = frontier.find_verdict(entry("x", 500, 500, 0), ff, BAR)
+    assert v["advances_by"] == ["t_count", "t_depth"]
+    assert v["witnesses"] == {"t_count": "P", "t_depth": "Q"}
+    # The headline witness is the point clearing the most axes.
+    ff = [entry("P", 1000, 500, 0), entry("R", 1000, 1000, 0)]
+    v = frontier.find_verdict(entry("x", 500, 500, 0), ff, BAR)
+    assert v["witness"] == "R" and v["advances_by"] == ["t_count", "t_depth"]
+
+
+def test_suite_labels_match_the_data():
+    h2 = next(t for t in SUITE["tasks"] if t["id"] == SMOKE)
+    assert "R = 0.7414 A" in h2["description"] and h2["scenario"]
+    assert all(t.get("scenario") for t in SUITE["tasks"] if t["track"] == "molecular-evolution")
+    heis = next(t for t in SUITE["tasks"] if "heisenberg" in t["id"])
+    assert "transverse" not in heis["description"] and "Z field" in heis["description"]
+
+
 def test_replay_rejects_duplicate_or_missing_submission_ids():
     base = [entry("base", 1000, 1000, 0)]
     with pytest.raises(ValueError, match="duplicate"):
