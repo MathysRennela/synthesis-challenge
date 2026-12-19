@@ -62,7 +62,7 @@ A submission pull request adds exactly one new `submissions/<id>/` directory and
 - duplicates: no circuit byte-identical to one on `main` or in another open pull request;
 - size and content: plain text only, under the per-file caps;
 - format: `submission.json` in its canonical formatting;
-- prose: the PR body cites only paths a reader can open;
+- prose: the PR body and notes cite only paths a reader can open, and no line the PR adds, and no commit message, names an organisation repository that isn't listed as public (by `unitaryfoundation/<name>`, a `<name>#<number>` reference, or a few known private names checked by hash). A bare name outside those forms is the contributor's responsibility;
 - validator integrity: every trusted file matches `verify/validator_manifest.json`.
 
 It then verifies each added submission with the base branch's verifier and suite. Every path except `submissions/` needs a code owner's review. A change to a trusted path (`verify/`, `suite/`, `.github/`, `pyproject.toml`, `uv.lock`, `conftest.py`) also re-pins the manifest (`python3 verify/check_validator_integrity.py --update`) in the same pull request: the manifest check is a review signal that shows exactly which trusted files changed, and code-owner review of that diff is what accepts it. A planned check that goes missing from `main` fails every pull request rather than being skipped.

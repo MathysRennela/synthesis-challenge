@@ -54,7 +54,10 @@ MAX_CIRCUIT_BYTES = 8 * 1024 * 1024
 MAX_ENVELOPE_BYTES = 256 * 1024
 CIRCUIT_PATH = re.compile(r"submissions/[^/]+/circuit\.txt")
 ENVELOPE_PATH = re.compile(r"submissions/[^/]+/submission\.json")
-REGULAR_MODES = ("100644", "100755")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from check_submission_scope import REGULAR_MODE as SUBMISSION_FILE_MODE  # noqa: E402  one rule for both checks
+
+REGULAR_MODES = (SUBMISSION_FILE_MODE, "100755")
 # Compressed, archive, serialized and image formats. Matched case-insensitively on the path suffix.
 BINARY_EXTENSIONS = (
     ".zip", ".gz", ".tgz", ".tar", ".bz2", ".tbz2", ".xz", ".txz", ".zst", ".lz4", ".lzma", ".7z", ".rar",
@@ -107,9 +110,9 @@ def non_regular_problems(paths, root):
     problems = []
     for rel in sorted(paths):
         mode, oid = entries.get(rel, ("", ""))
-        if mode == "100755" and rel.startswith("submissions/"):
-            # Same rule as the scope check: a submission file is a plain 100644 file.
-            problems.append((rel, "an executable file in submissions/; submission files are plain 100644 files"))
+        if rel.startswith("submissions/") and mode in REGULAR_MODES and mode != SUBMISSION_FILE_MODE:
+            # The scope check's rule: a submission file is a plain, non-executable file.
+            problems.append((rel, f"an executable file in submissions/; submission files are mode {SUBMISSION_FILE_MODE}"))
             continue
         if mode in REGULAR_MODES:
             continue

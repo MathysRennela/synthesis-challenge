@@ -449,3 +449,14 @@ def test_a_bare_private_name_is_caught_by_its_hash(tree, monkeypatch):
 
 def test_the_private_name_hashes_are_well_formed():
     assert all(len(h) == 64 and int(h, 16) >= 0 for h in check_prose.PRIVATE_NAME_SHA256)
+
+
+@pytest.mark.parametrize("text", ["see internal-notes#18 for the plan", "tracked in Some-Repo#4."])
+def test_bare_issue_reference_to_an_unlisted_repository_is_refused(tree, text):
+    assert problems_for(text, tree) == ["names a repository that is not listed as public"]
+
+
+@pytest.mark.parametrize("text", ["fixed in qldpc-challenge#12067", "see unitaryfoundation/mitiq#3", "C# code",
+                                  "PR #4 and issue #18 here", "see https://github.com/quantumlib/Cirq/pull/1"])
+def test_listed_and_local_references_pass(tree, text):
+    assert problems_for(text, tree) == []

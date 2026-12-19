@@ -227,3 +227,5 @@ def test_an_executable_submission_file_is_refused_but_an_executable_script_is_no
     assert _main(repo) == 1
     out = capsys.readouterr().out
     assert "submissions/x/circuit.txt" in out and "100644" in out and "scripts/run.sh" not in out
+    import check_submission_scope
+    assert C.SUBMISSION_FILE_MODE == check_submission_scope.REGULAR_MODE

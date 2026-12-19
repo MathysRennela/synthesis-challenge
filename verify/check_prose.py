@@ -307,11 +307,23 @@ def private_names(text):
     return hits
 
 
+# A bare "<name>#<number>" issue or pull-request reference, which GitHub resolves
+# against this organisation: refused unless <name> is a listed public repository.
+BARE_ISSUE_REF = re.compile(r"(?<![\w/.#-])([A-Za-z0-9][A-Za-z0-9_.-]{2,99})#\d+\b")
+
+
+def unlisted_issue_refs(text):
+    public = {n.lower() for n in PUBLIC_REPOSITORIES}
+    return [m.group(0) for m in BARE_ISSUE_REF.finditer(text) if m.group(1).lower() not in public]
+
+
 def unlisted_repositories(text):
     """unitaryfoundation/<name> mentions whose <name> is not in PUBLIC_REPOSITORIES."""
     public = {n.lower() for n in PUBLIC_REPOSITORIES}
     owned = [m.group(0) for m in ORG_REPOSITORY.finditer(text) if m.group(1).rstrip(".").lower() not in public]
-    return owned + [w for w in private_names(text) if not any(w in o for o in owned)]
+    refs = [r for r in unlisted_issue_refs(text) if not any(r in o for o in owned)]
+    bare = [w for w in private_names(text) if not any(w in o for o in owned + refs)]
+    return owned + refs + bare
 
 
 def check_text(text, label, root, problems, note_id=None, near=None):
