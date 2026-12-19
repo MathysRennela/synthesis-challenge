@@ -24,7 +24,7 @@ headroom: its verified error must be at most MAX_ERROR_OVER_EPSILON (0.98) of
 eps, so floating-point differences across platforms cannot flip it. The tuner
 keeps the passing (steps, precision) with the lowest T-count, then T-depth. Setting precision from an analytic
 bound instead (eps / N per rotation) would leave most of the error budget
-unused, and re-tuning the baseline's own precision would then be a find.
+unused, and re-tuning the baseline's own precision would then be a significant record.
 
 Each tuned baseline is written as an ordinary submission,
 submissions/baseline-<task>-<variant>/, with circuit.txt and a submission.json
@@ -67,7 +67,7 @@ INV_1Q = {"H": "H", "X": "X", "Y": "Y", "Z": "Z", "S": "Sdg", "Sdg": "S", "T": "
 # bisection on this grid is followed by REFINE_STEPS of log-space bisection
 # between the loosest passing grid point and its failing neighbour, so the
 # tuned precision is within about 0.2% of the loosest passing value. One grid
-# step is worth about 5% of T-count, the size of the find bar, so the grid
+# step is worth about 5% of T-count, the size of the significance bar, so the grid
 # alone would leave re-tuning headroom.
 PRECISION_GRID = tuple(10.0 ** (-k / 4.0) for k in range(8, 37))  # 1e-2 .. 1e-9
 REFINE_STEPS = 7
