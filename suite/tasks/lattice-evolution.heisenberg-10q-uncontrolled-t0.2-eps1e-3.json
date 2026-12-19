@@ -3,7 +3,7 @@
  "suite_version": "0.1.0-draft",
  "track": "lattice-evolution",
  "role": "scored",
- "description": "10-site open Heisenberg XXX chain with transverse field (J = 1, h = 0.5), uncontrolled e^{-iHt}. Spin-system control.",
+ "description": "10-site open Heisenberg XXX chain with a uniform Z field (J = 1, h = 0.5), uncontrolled e^{-iHt}. Spin-system control.",
  "scenario": null,
  "model": "heisenberg_10q_obc",
  "hamiltonian_source": null,

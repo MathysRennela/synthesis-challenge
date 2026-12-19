@@ -548,12 +548,12 @@ def phase_invariant_isometry_error(V_mat: np.ndarray, idx: np.ndarray, U_tgt: np
     #
     # Lower bound, valid for every phase phi: W^dag (V - e^{i phi} W) = M - e^{i phi} I,
     # whose norm is at least its spectral radius max_j |mu_j - e^{i phi}|. That is at
-    # least max_j (1 - |mu_j|) and at least half the diameter of {mu_j} (triangle
+    # least max_j |1 - |mu_j|| and at least half the diameter of {mu_j} (triangle
     # inequality). The leaked component of V is untouched by the phase, so the
     # leakage is a lower bound too.
     mu_all = np.linalg.eigvals(M)
     diam = float(np.max(np.abs(mu_all[:, None] - mu_all[None, :]))) if mu_all.size > 1 else 0.0
-    lower = max(ancilla_leakage, float(np.max(1.0 - np.abs(mu_all))), 0.5 * diam)
+    lower = max(ancilla_leakage, float(np.max(np.abs(1.0 - np.abs(mu_all)))), 0.5 * diam)
 
     # Upper bound: for a near-unitary M the optimal phase is the midpoint of the
     # shortest arc holding M's eigenphases; refine it with a short bounded search,
@@ -671,7 +671,8 @@ def verify_circuit_file(path, *, submission_id=None):
 def check_envelope(env: dict, sub_id: str, circuit: dict, artifact_sha256: str, suite: dict):
     """Cross-check the fields of submission.json the verdict relies on. Returns a reason or None.
 
-    Full validation against the common envelope schema is a separate CI check.
+    Validation of the whole envelope against the common envelope schema is not
+    built yet; until it is, these are the only envelope fields that are checked.
     """
     if env.get("submission_id") != sub_id:
         return f"submission_id {env.get('submission_id')!r} must equal the directory name {sub_id!r}"
@@ -773,7 +774,10 @@ def verify_circuit(circuit: dict, *, submission_id=None, task=None, U_tgt=None, 
         U_tgt = target_unitary(task)
     # The fast phase search is accepted only with room for the numerical margin;
     # otherwise the exhaustive search runs, so a near-threshold verdict never
-    # depends on the shortcut.
+    # depends on the shortcut. That holds while the largest possible margin stays
+    # below (1 - 0.999) * epsilon; test_fast_path_room_covers_the_largest_margin
+    # pins it for every task, so moving the margin constants or the caps past it
+    # fails the tests.
     err_info = phase_invariant_isometry_error(V_mat, idx, U_tgt, accept_below=0.999 * task["epsilon"],
                                               reject_above=task["epsilon"])
 
