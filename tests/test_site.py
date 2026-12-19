@@ -3,13 +3,11 @@
 import csv
 import io
 import json
-import shutil
 
 import pytest
 
 import baselines
 import build
-import site_data
 import verify
 from test_verifier import SMOKE, valid_envelope
 
@@ -37,10 +35,8 @@ def built(tmp_path_factory, smoke_circuit):
     add(root, "alpha-entry", smoke_circuit)
     add(root, "evil-entry", smoke_circuit, authors=("<script>alert(1)</script>", "=cmd|' /C calc'!A0"))
     add(root, "broken-entry", smoke_circuit, tamper=True)
-    times = {s: {"pr": i + 1, "merged_at": f"2026-12-2{i}T10:00:00Z", "circuit_changed_at": f"2026-12-2{i}T09:00:00Z"}
-             for i, s in enumerate(["alpha-entry", "evil-entry", "broken-entry"])}
     out = tmp_path_factory.mktemp("site")
-    board = build.build(out, root=root, times=times)
+    board = build.build(out, root=root)
     return out, board
 
 
@@ -103,17 +99,9 @@ def test_pages_stay_small(built):
         assert p.stat().st_size < 200_000, p
 
 
-def test_a_merged_entry_without_times_is_refused(tmp_path, smoke_circuit):
+def test_a_build_outside_git_falls_back_to_id_order(tmp_path, smoke_circuit):
     root = tmp_path / "repo"
-    add(root, "alpha-entry", smoke_circuit)
-    with pytest.raises(ValueError):
-        site_data.load_board(root, times={"other": {"merged_at": "2026-12-20T10:00:00Z",
-                                                    "circuit_changed_at": "2026-12-20T09:00:00Z"}})
-
-
-def test_a_local_build_without_times_still_builds(tmp_path, smoke_circuit):
-    root = tmp_path / "repo"
+    add(root, "beta-entry", smoke_circuit)
     add(root, "alpha-entry", smoke_circuit)
     board = build.build(tmp_path / "site", root=root)
-    assert not board["timed"] and board["merged_order"] == ["alpha-entry"]
-    shutil.rmtree(tmp_path / "site")
+    assert board["merged_order"] == ["alpha-entry", "beta-entry"]

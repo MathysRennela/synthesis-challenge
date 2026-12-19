@@ -11,7 +11,7 @@ import json
 
 from site_charts import running_best_svg
 from site_data import best
-from site_render import REPO, REPO_ROOT, SITE_URL, authors_compact, authors_html, draft_banner, head, page_footer, page_hero, \
+from site_render import REPO, SITE_URL, authors_compact, authors_html, draft_banner, head, page_footer, page_hero, \
     safe_url
 
 LEVEL_TEXT = {"invalid": "invalid", "valid": "valid", "record": "record", "significant_record": "significant record"}
@@ -197,11 +197,8 @@ def entry_page(board, sid):
     if isinstance(env.get("self_reported"), dict):
         P.append("<dt>Self-reported</dt><dd class=selfrep>"
                  f"{esc(json.dumps(env['self_reported'], sort_keys=True))}</dd>")
-    if e.get("times"):
-        pr = e["times"].get("pr")
-        P.append(f"<dt>Merged</dt><dd>{esc(e['times']['merged_at'])}"
-                 + (f" in <a href='{REPO_ROOT}/pull/{int(pr)}'>#{int(pr)}</a>" if isinstance(pr, int) else "")
-                 + f"</dd><dt>Circuit last changed</dt><dd>{esc(e['times']['circuit_changed_at'])}</dd>")
+    if e.get("merge_index") is not None:
+        P.append(f"<dt>Merge order</dt><dd>{e['merge_index'] + 1} of {len(board['merged_order'])}</dd>")
     P.append("</dl>")
     P.append(f"<p><a href='{REPO}/submissions/{esc(sid)}/circuit.txt'>circuit.txt</a> &middot; "
              f"<a href='{REPO}/submissions/{esc(sid)}/submission.json'>submission.json</a> &middot; "
@@ -228,8 +225,8 @@ def rules_page(board):
     P.append(f"<h2>Significant record</h2><p>Board-advancing at merge, and against a point of its significance "
              f"frontier that uses no more ancillas than it does, it cuts T-count by at least {bar} while T-depth "
              f"rises by at most {bar}, or cuts T-depth by at least {bar} while T-count rises by at most {bar}. "
-             "The significance frontier is the baselines plus the significant records that merged before the "
-             "entry's circuit last changed in its pull request. Using fewer ancillas alone is not significant. "
+             "The significance frontier is the baselines plus the significant records merged before the entry, "
+             "judged in merge order. Using fewer ancillas alone is not significant. "
              f"The bar is {esc(suite.get('significance_bar_status', ''))}.</p>")
     P.append("<h2>Evolution times</h2><p>" + esc(suite.get("evolution_time_rule", "")) + ".</p>")
     P.append("<h2>Scope</h2><p>Unitary, ancilla-light compilation: measurement, feed-forward, catalysis and "
@@ -250,13 +247,13 @@ def significant_records_page(board):
         P.append("<p>None yet.</p>")
     else:
         P.append("<table class=board><thead><tr><th>Entry</th><th>Task</th><th>Advances by</th><th>Witness</th>"
-                 "<th>Merged</th></tr></thead><tbody>")
+                 "<th>Merge order</th></tr></thead><tbody>")
         for e in sig:
             s = e["significance"]
             P.append(f"<tr><td><a href='{entry_href(e['id'])}'>{esc(e['id'])}</a></td>"
                      f"<td><a href='{task_href(e['task_id'])}'>{esc(e['task_id'].split('.', 1)[1])}</a></td>"
                      f"<td>{esc(', '.join(s['advances_by']))}</td><td>{esc(s['significance_witness'])}</td>"
-                     f"<td>{esc((e.get('times') or {}).get('merged_at', '-'))}</td></tr>")
+                     f"<td class=num>{e['merge_index'] + 1}</td></tr>")
         P.append("</tbody></table>")
     P.append(_close())
     return "\n".join(P)

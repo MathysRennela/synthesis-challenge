@@ -1,4 +1,4 @@
-"""Board data: every submission re-verified, merge times attached, levels replayed per task.
+"""Board data: every submission re-verified and each task's levels replayed in merge order.
 
 Nothing here trusts a figure a submission declares about itself. Each entry's
 resources and verdict come from the trusted verifier, run on the committed
@@ -20,10 +20,9 @@ LEVELS = ("invalid", "valid", "record", "significant_record")
 
 
 def _git_added_order(root: pathlib.Path):
-    """Submission ids in the order their directories first appeared on this branch.
+    """Submission ids in the order their directories first appeared on this branch, oldest first.
 
-    Used only when no merge times are given (a local build): it is the merge
-    order of the branch's history, oldest first.
+    On main this is merge order: each submission arrives in its own merged PR.
     """
     try:
         out = subprocess.run(
@@ -40,13 +39,8 @@ def _git_added_order(root: pathlib.Path):
     return order
 
 
-def load_board(root=ROOT, times=None):
-    """Verify every submission under `root` and replay each task's levels.
-
-    `times` maps a submission id to {"merged_at", "circuit_changed_at", "pr"}
-    for merged non-baseline entries (see fetch_times.py). Without it, entries
-    are ordered by git history and judged serially.
-    """
+def load_board(root=ROOT):
+    """Verify every submission under `root` and replay each task's levels, in merge order."""
     root = pathlib.Path(root)
     suite = verify.load_suite()
     baseline_ids = set(suite["baselines"])
@@ -75,19 +69,11 @@ def load_board(root=ROOT, times=None):
             "envelope": env,
             "baseline": sid in baseline_ids,
             "task_id": task_id,
-            "times": (times or {}).get(sid),
         }
 
-    if times:
-        merged_ids = sorted((s for s in entries if not entries[s]["baseline"] and s in times),
-                            key=lambda s: (times[s]["merged_at"], s))
-        unmerged = [s for s in entries if not entries[s]["baseline"] and s not in times]
-        if unmerged:
-            raise ValueError(f"no merge times for {unmerged}: fetch_times.py must cover every entry")
-    else:
-        order = {s: i for i, s in enumerate(_git_added_order(root))}
-        merged_ids = sorted((s for s in entries if not entries[s]["baseline"]),
-                            key=lambda s: (order.get(s, len(order)), s))
+    order = {s: i for i, s in enumerate(_git_added_order(root))}
+    merged_ids = sorted((s for s in entries if not entries[s]["baseline"]),
+                        key=lambda s: (order.get(s, len(order)), s))
     for i, sid in enumerate(merged_ids):
         entries[sid]["merge_index"] = i
 
@@ -102,9 +88,6 @@ def load_board(root=ROOT, times=None):
         def as_entry(e):
             r = dict(e["receipt"])
             r["submission_id"] = e["id"]
-            if times and not e["baseline"]:
-                r["merged_at"] = e["times"]["merged_at"]
-                r["circuit_changed_at"] = e["times"]["circuit_changed_at"]
             return r
 
         levels, sig_frontier = frontier.replay([as_entry(e) for e in bases], [as_entry(e) for e in subs], bar)
@@ -136,8 +119,7 @@ def load_board(root=ROOT, times=None):
         entries[s]["level"] = "invalid"
         entries[s]["board_advancing"] = False
         entries[s]["significance"] = None
-    return {"suite": suite, "tasks": tasks, "entries": entries, "merged_order": merged_ids,
-            "timed": bool(times)}
+    return {"suite": suite, "tasks": tasks, "entries": entries, "merged_order": merged_ids}
 
 
 def best(task_board, axis):

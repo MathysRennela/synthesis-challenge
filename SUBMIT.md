@@ -77,6 +77,6 @@ The rules are on the board's Rules page and in the [README](README.md#what-count
 - **Board-advancing:** it moved that frontier when it merged.
 - **Significant record:** it cleared the 5% bar against a frontier point that uses no more ancillas than it does.
 
-Your entry is judged against the significant records that had merged before your circuit last changed in the pull request. So pushing a new circuit late in review re-bases the comparison, and merge order between pull requests open at the same time doesn't decide the outcome.
+Entries are judged in merge order, against the baselines and the significant records merged before them.
 
 While the suite is a draft, results are labelled draft and can change.

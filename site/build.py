@@ -1,11 +1,10 @@
 """Build the Synthesis Challenge board into a directory: pages, receipts and exports.
 
-    python site/build.py --out build/site [--times build/times.json]
+    python site/build.py --out build/site
 
 The site is never committed: site.yml rebuilds it from main and deploys it to
-GitHub Pages as an Actions artifact. `--times` is the output of
-fetch_times.py; without it (a local build) entries are ordered by git history
-and judged serially, and the board says so.
+GitHub Pages as an Actions artifact. Entries are judged in merge order, read
+from main's git history.
 """
 
 import argparse
@@ -32,12 +31,12 @@ def write(out: pathlib.Path, rel: str, text: str, pages: list):
         pages.append(rel)
 
 
-def build(out, root=ROOT, times=None):
+def build(out, root=ROOT):
     out = pathlib.Path(out)
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
-    board = load_board(root, times)
+    board = load_board(root)
     status = board["suite"].get("status")
     pages = []
     write(out, "style.css", site_assets.CSS + site_assets.SYNTH_CSS, pages)
@@ -67,12 +66,9 @@ def build(out, root=ROOT, times=None):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
-    ap.add_argument("--times", help="merge times from fetch_times.py")
     args = ap.parse_args()
-    times = json.loads(pathlib.Path(args.times).read_text()) if args.times else None
-    board = build(args.out, times=times)
-    print(f"built {len(board['entries'])} entries over {len(board['tasks'])} tasks into {args.out}"
-          + ("" if times else " (no merge times: serial order from git history)"))
+    board = build(args.out)
+    print(f"built {len(board['entries'])} entries over {len(board['tasks'])} tasks into {args.out}")
 
 
 if __name__ == "__main__":

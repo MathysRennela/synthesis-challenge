@@ -30,8 +30,7 @@ def leaderboard_rows(board):
             "achieved_error": err.get("achieved_error"),
             "numerical_upper_bound": err.get("numerical_upper_bound"),
             "authors": [str(a) for a in env.get("authors", [])] if isinstance(env.get("authors"), list) else [],
-            "merged_at": (e.get("times") or {}).get("merged_at"),
-            "circuit_changed_at": (e.get("times") or {}).get("circuit_changed_at"),
+            "merge_index": e.get("merge_index"),
         })
     return rows
 
@@ -76,10 +75,9 @@ def feed_xml(board):
     items = []
     for sid in reversed(board["merged_order"][-50:]):
         e = board["entries"][sid]
-        when = (e.get("times") or {}).get("merged_at", "")
         items.append(f"<item><title>{escape(sid)} ({escape(e['level'].replace('_', ' '))})</title>"
                      f"<link>{SITE_URL}/entries/{escape(sid)}.html</link><guid>{SITE_URL}/entries/{escape(sid)}.html</guid>"
-                     + (f"<description>merged {escape(when)}</description>" if when else "") + "</item>")
+                     + "</item>")
     return ('<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel>'
             f"<title>{SITE_NAME}</title><link>{SITE_URL}/</link><description>New entries</description>"
             + "".join(items) + "</channel></rss>\n")
