@@ -22,14 +22,14 @@
   "variant": "trotter2-gridsynth",
   "steps": 7,
   "rotation_precision": 9.263964347542263e-06,
-  "pygridsynth": "2.0.0"
+  "pygridsynth": "2.0.0",
+  "max_error_over_epsilon": 0.98
  },
  "self_reported": {
   "rotations": 379,
   "identity_rotations": 0,
   "identity_term_fraction": 0.0,
-  "achieved_over_epsilon": 0.9581520807522201,
-  "tuning_seconds": 30.4
+  "achieved_over_epsilon": 0.9581503293186054
  },
  "artifact": {
   "kind": "synthesis-circuit",
@@ -38,6 +38,6 @@
  },
  "provenance": {
   "source_repository": "https://github.com/unitaryfoundation/synthesis-challenge",
-  "source_revision": "d559e94785505c4b2bdeab67f3009463f24f24c9"
+  "source_revision": "f3ff01b6eebecaafb791df02eb5a2b90ff9a59e1"
  }
 }
