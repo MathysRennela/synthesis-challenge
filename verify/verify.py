@@ -56,6 +56,7 @@ import numpy as np
 from scipy.linalg import expm
 from scipy.optimize import minimize_scalar
 
+import envelope_schema
 from hamiltonian import hamiltonian_matrix
 
 HERE = pathlib.Path(__file__).parent.resolve()
@@ -740,9 +741,13 @@ def verify_circuit_file(path, *, submission_id=None):
 def check_envelope(env: dict, sub_id: str, circuit: dict, artifact_sha256: str, suite: dict):
     """Cross-check the fields of submission.json the verdict relies on. Returns a reason or None.
 
-    Validation of the whole envelope against the common envelope schema is not
-    built yet; until it is, these are the only envelope fields that are checked.
+    The whole envelope is first validated against the vendored common schema
+    (schemas/submission.schema.json, pinned in schemas/PINS.json); these checks
+    add what the schema cannot express.
     """
+    problems = envelope_schema.errors(env, envelope_schema.load())
+    if problems:
+        return "submission.json does not match the envelope schema: " + "; ".join(problems[:5])
     if env.get("submission_id") != sub_id:
         return f"submission_id {env.get('submission_id')!r} must equal the directory name {sub_id!r}"
     if env.get("challenge_id") != CHALLENGE_ID:

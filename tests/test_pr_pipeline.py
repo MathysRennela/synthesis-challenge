@@ -219,7 +219,9 @@ def test_workflow_trust_boundary(path):
     for uses in re.findall(r"uses:\s*(\S+)", text):
         assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", uses), f"action not pinned by commit: {uses}"
     assert text.count("persist-credentials: false") == text.count("actions/checkout@")
-    assert "enable-cache: false" in text and "enable-cache: true" not in text
+    # A cache a pull request could seed must never reach a trusted step: uv's cache stays off.
+    assert "enable-cache: true" not in text
+    assert text.count("enable-cache: false") == text.count("astral-sh/setup-uv@")
     # Untrusted event text reaches scripts only through the environment.
     for field in ("github.event.pull_request.body", "github.event.pull_request.title", "github.head_ref"):
         for line in text.splitlines():

@@ -461,3 +461,17 @@ def test_bare_issue_reference_to_an_unlisted_repository_is_refused(tree, text):
                                   "PR #4 and issue #18 here", "see https://github.com/quantumlib/Cirq/pull/1"])
 def test_listed_and_local_references_pass(tree, text):
     assert problems_for(text, tree) == []
+
+
+
+def test_a_github_merge_line_names_a_branch_not_a_repository():
+    import check_prose as C
+    org = "unitary" + "foundation"  # built at runtime, so this file names no repository itself
+    line = f"Merge pull request #14 from {org}/claude/workflows\n\nAdd the workflows"
+    assert C.unlisted_repositories(line)  # read raw, the owner and branch look like a repository
+    cleaned = C.GITHUB_MERGE_LINE.sub(r"\1<owner>/\2", line)
+    assert C.unlisted_repositories(cleaned) == []
+    assert "claude/workflows" in cleaned  # the branch text is still there to scan
+    # A repository named anywhere else in the message is still caught.
+    named = cleaned + f"\nSee {org}/some-private-repo for details."
+    assert C.unlisted_repositories(C.GITHUB_MERGE_LINE.sub(r"\1<owner>/\2", named))

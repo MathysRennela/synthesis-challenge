@@ -1,0 +1,46 @@
+name: pr-diagnosis
+
+# One diagnosis comment per pull request when pr-checks fails, edited in place
+# on every run and marked resolved once it passes. Runs from main under
+# workflow_run: it checks out main only (the one script it runs), never the
+# pull request's code. The failed job's log reaches it as data through the
+# API, and the script neutralises HTML, links and @mentions before quoting
+# it. Event fields reach it through the environment only.
+on:
+  workflow_run:
+    workflows: [pr-checks]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-diagnosis-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  diagnose:
+    if: github.event.workflow_run.event == 'pull_request' && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write   # the diagnosis comment
+      issues: write          # PR comments are issue comments
+      actions: read          # the failed job's log
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: verify/pr_diagnosis_comment.py
+          sparse-checkout-cone-mode: false
+      - name: post or update the diagnosis comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          PULL_REQUESTS_JSON: ${{ toJson(github.event.workflow_run.pull_requests) }}
+        run: python3 verify/pr_diagnosis_comment.py

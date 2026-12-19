@@ -21,7 +21,13 @@ qubits <total qubits, ancillas included>
 <run lines and two-qubit lines>
 ```
 
-The format is strict, and each circuit has exactly one valid text. See [the README](README.md#a-submission) for the grammar. The easiest way to get it right is to build a gate list and let the verifier write the file:
+The format is strict, and each circuit has exactly one valid text. See [the README](README.md#a-submission) for the grammar. The easiest way is the `synth` CLI, which writes both files from a JSON gate list and verifies them:
+
+```sh
+uv run --frozen python cli/synth.py new <task id> <id> --gates gates.json --author @you --method "what you did" --tag trotter-product
+```
+
+Or build a gate list and let the verifier write the file:
 
 ```python
 import sys; sys.path.insert(0, "verify")

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Offline preflight before every push: the checks that need neither GitHub nor
+# the pull request, then the verifier on every added submission. Install with
+# `python cli/synth.py hooks`. Skip once with `git push --no-verify`.
+exec uv run --frozen python cli/synth.py preflight --offline

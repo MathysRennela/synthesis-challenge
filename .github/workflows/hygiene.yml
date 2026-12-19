@@ -1,0 +1,25 @@
+name: hygiene
+
+# On every push to main: the tree sweeps that pull requests already pass one
+# at a time, run over the whole tree, so a direct push or a bad merge is caught.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  sweep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: submission tree
+        run: python3 verify/check_submission_tree.py
+      - name: size budget
+        run: python3 verify/check_size_budget.py --root .
+      - name: validator integrity
+        run: python3 verify/check_validator_integrity.py --root .

@@ -18,7 +18,7 @@ Decide which one you are making before you act.
 ## Making a submission, step by step
 
 1. **Pick a task** from `suite/suite.json` and read its file under `suite/tasks/`. The terms, `t`, `epsilon`, `controlled` and the caps are binding.
-2. **Build the circuit** as a gate list over H, S, Sdg, X, Y, Z, T, Tdg, CNOT and CZ. Write it with `verify.dumps_circuit(task_id, n_qubits, gates)`; never write `circuit.txt` by hand.
+2. **Build the circuit** as a gate list over H, S, Sdg, X, Y, Z, T, Tdg, CNOT and CZ (items such as `["H", 0]` and `["CNOT", 0, 1]`), saved as JSON. `python cli/synth.py new <task-id> <id> --gates gates.json --author @<login> --method "<what you did>" --tag <tag>` writes both files and verifies them; add `--agent-model` and `--agent-harness`. Never write `circuit.txt` by hand.
 3. **Write `submission.json`** from the template in `SUBMIT.md`:
    - **`authors`:** the GitHub handles of the people responsible, and it must include whoever opens the pull request. A model or tool is never an author.
    - **AI help:** name the model in `provenance.agent_model` and the tool in `provenance.agent_harness`.

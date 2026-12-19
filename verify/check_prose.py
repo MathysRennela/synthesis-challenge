@@ -4,7 +4,8 @@
 #   adapted: synthesis paths; .gitignore-aware matching of ignored output instead of a substring test; a note must
 #     name a submission; TODO/FIXME/TBD count as leftover scaffolding; an allow-list of public organisation
 #     repositories (owner-qualified names) and SHA-256 hashes of private repository names (bare names), applied
-#     to the PR body, notes, added lines and commit messages; code-revision checks dropped
+#     to the PR body, notes, added lines and commit messages, with the owner of a GitHub merge line's head
+#     branch dropped; code-revision checks dropped
 """Check that a PR body and its notes only point at things a reader can open.
 
 The board's durable value is the evidence trail, and an evidence trail that cites
@@ -460,6 +461,14 @@ def added_lines(base, root):
     return lines
 
 
+# GitHub's own merge commit names the head branch as "<owner>/<branch>", as in
+# "Merge pull request #14 from <owner>/claude/workflows". That is a branch, not
+# a repository: drop the owner, so ORG_REPOSITORY does not read the owner and
+# the branch's first segment as a repository name. The branch text itself is
+# still scanned like the rest of the message.
+GITHUB_MERGE_LINE = re.compile(r"^(Merge pull request #\d+ from )[A-Za-z0-9-]+/(\S+)$", re.M)
+
+
 def commit_messages(base, root):
     """[(short sha, message)] for every commit the change adds, or None if git failed."""
     try:
@@ -469,7 +478,8 @@ def commit_messages(base, root):
         print(f"could not list the commits since {base}: {e}; failing closed")
         return None
     parts = out.split("\0")
-    return [(parts[i].strip(), parts[i + 1]) for i in range(0, len(parts) - 1, 2)]
+    return [(parts[i].strip(), GITHUB_MERGE_LINE.sub(r"\1<owner>/\2", parts[i + 1]))
+            for i in range(0, len(parts) - 1, 2)]
 
 
 def check_repository_names(base, root, problems):
