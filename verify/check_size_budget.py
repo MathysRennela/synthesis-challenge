@@ -21,8 +21,8 @@ Checks:
   4. Total size of the tree (hidden directories and build output excluded)
      does not exceed TREE_BUDGET_BYTES.
 
-The 14 baselines take about 4.0 MB, the largest circuit 0.59 MB, and the
-whole tree about 4.6 MB.
+The 11 baselines take about 0.8 MB, the largest circuit 0.26 MB, and the
+whole tree about 1.6 MB.
 
 Exit status is 0 on a clean tree, 1 otherwise.
 """

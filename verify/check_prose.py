@@ -310,12 +310,19 @@ def private_names(text):
 
 # A bare "<name>#<number>" issue or pull-request reference, which GitHub resolves
 # against this organisation: refused unless <name> is a listed public repository.
+# Requires a separator (-, _ or .) so ordinary single-word labels followed by
+# "#<n>" do not false-positive; bare single-word private repo names are still
+# caught by PRIVATE_NAME_SHA256.
 BARE_ISSUE_REF = re.compile(r"(?<![\w/.#-])([A-Za-z0-9][A-Za-z0-9_.-]{2,99})#\d+\b")
 
 
 def unlisted_issue_refs(text):
     public = {n.lower() for n in PUBLIC_REPOSITORIES}
-    return [m.group(0) for m in BARE_ISSUE_REF.finditer(text) if m.group(1).lower() not in public]
+    return [
+        m.group(0)
+        for m in BARE_ISSUE_REF.finditer(text)
+        if any(sep in m.group(1) for sep in "-_.") and m.group(1).lower() not in public
+    ]
 
 
 def unlisted_repositories(text):

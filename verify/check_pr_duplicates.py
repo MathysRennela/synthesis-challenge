@@ -28,9 +28,9 @@ read the repository's pull requests, and a checkout whose `origin` serves
 refs/pull/<n>/head (the base repository holds every PR's head commits, forks
 included). Everything it does on GitHub is read-only. A listing that fails is
 refused: the check fails closed, and is rerun once GitHub answers, rather than
-pass a PR whose comparison against the open PRs did not run. Nothing runs
-this check after a merge yet; a post-merge duplicate sweep of main is a
-tracked follow-up.
+pass a PR whose comparison against the open PRs did not run. Post-merge
+duplicate circuits on main are swept by verify/check_submission_tree.py in
+hygiene.yml.
 
 Stdlib only: it runs with plain python3 before any environment is installed.
 
@@ -161,12 +161,57 @@ def pr_circuits(repo, number):
     return [f for f in out.splitlines() if is_circuit(f)]
 
 
-def fetch_heads(root, numbers):
+def _remote_matches_repo(url, repo):
+    """True when a git remote URL points at GitHub repository `owner/name`."""
+    low = url.strip().lower()
+    if low.endswith(".git"):
+        low = low[:-4]
+    target = repo.lower()
+    return (
+        low.endswith(f"github.com/{target}")
+        or low.endswith(f"github.com:{target}")
+    )
+
+
+def fetch_remote(root, repo=None):
+    """Remote or URL serving refs/pull/<n>/head for `repo`.
+
+    Prefers `origin` when it points to `repo` (or to a local test path), then
+    any other remote (such as `upstream`) pointing to `repo`, and finally
+    GitHub's HTTPS URL for `repo` when `origin` is a contributor's fork.
+    """
+    if not repo:
+        return "origin"
+    try:
+        out = _run_text(["git", "remote", "-v"], cwd=root)
+    except subprocess.CalledProcessError:
+        return "origin"
+    remotes = {}
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 3 and parts[2] == "(fetch)":
+            remotes[parts[0]] = parts[1]
+    if not remotes:
+        return "origin"
+    origin_url = remotes.get("origin", "")
+    if _remote_matches_repo(origin_url, repo):
+        return "origin"
+    for name in ("upstream", *sorted(remotes)):
+        if name in remotes and _remote_matches_repo(remotes[name], repo):
+            return name
+    # Local bare repos used in tests do not carry a github.com URL.
+    if origin_url and "github.com" not in origin_url.lower():
+        return "origin"
+    return f"https://github.com/{repo}.git"
+
+
+def fetch_heads(root, numbers, repo=None):
     """Fetch refs/pull/<n>/head of each PR into the checkout at `root`."""
     if numbers:
         specs = [f"+refs/pull/{n}/head:{_REF_PREFIX}{n}" for n in numbers]
+        remote = fetch_remote(root, repo)
         # depth 1: only the head commit and its trees are needed to read a file
-        _run(["git", "fetch", "--quiet", "--no-tags", "--depth=1", "origin", *specs], cwd=root)
+        _run(["git", "fetch", "--quiet", "--no-tags", "--depth=1", remote, *specs], cwd=root)
 
 
 def drop_heads(root, numbers):
@@ -216,7 +261,8 @@ def verdict(found, pr_number, prs, on_base=()):
     """Return (exit code, lines to print) for the collisions found.
 
     A circuit already on the base branch, or identical to one in a
-    lower-numbered open PR, refuses this one (exit 1); an identical circuit
+    lower-numbered open PR (or any open PR during local preflight, where
+    `pr_number <= 0`), refuses this one (exit 1); an identical circuit
     in a higher-numbered PR is a warning. The lines carry GitHub's ::error::
     and ::warning:: prefixes so they surface as annotations on the run.
     """
@@ -230,12 +276,18 @@ def verdict(found, pr_number, prs, on_base=()):
     for c in sorted(found, key=lambda c: (c["number"], c["path"])):
         who = prs.get(c["number"], {}).get("author", "?")
         what = f"{c['path']} is byte-identical to open PR #{c['number']} by {who} as {c['other_path']} (same SHA-256)"
-        if c["number"] < pr_number:
+        if pr_number <= 0 or c["number"] < pr_number:
             code = 1
-            lines.append(
-                f"::error::{what}: a circuit is submitted once; this PR is the later filing, "
-                f"so it waits until #{c['number']} has merged or been withdrawn, then re-run this check"
-            )
+            if pr_number <= 0:
+                lines.append(
+                    f"::error::{what}: a circuit is submitted once; wait until #{c['number']} has merged "
+                    f"or been withdrawn before opening a pull request"
+                )
+            else:
+                lines.append(
+                    f"::error::{what}: a circuit is submitted once; this PR is the later filing, "
+                    f"so it waits until #{c['number']} has merged or been withdrawn, then re-run this check"
+                )
         else:
             lines.append(
                 f"::warning::{what}; this PR is the earlier filing and may merge, "
@@ -304,7 +356,7 @@ def main(argv=None):
         print(f"{len(prs)} other open PR(s), {len(files)} of them adding or changing circuits")
     if files:
         try:
-            fetch_heads(args.root, sorted(files))
+            fetch_heads(args.root, sorted(files), repo=args.repo)
         except subprocess.CalledProcessError as e:
             print(f"::error::could not fetch the heads of the open PRs ({e.stderr.strip()}); failing closed, "
                   "rerun this check once GitHub answers")

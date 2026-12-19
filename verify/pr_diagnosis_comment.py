@@ -19,8 +19,20 @@ import subprocess
 import sys
 
 MARKER = "<!-- synthesis-pr-diagnosis -->"
-MAX_LINES = 40
-KEEP = re.compile(r"^(::error::|  [a-z ]+ +(ok|FAILED)|FAILED|ok    |Repository checks:|refused|error)")
+MAX_LINES = 60
+KEEP = re.compile(
+    r"^(::error::|::warning::|"
+    r"Repository checks:|"
+    r"  [a-z ]+ +(ok|FAILED)\b|"
+    r"FAILED\b|FAIL[: ]|ok    |"
+    r"  - \S|"
+    r"  (submissions/|PR body:|commit [0-9a-f]+ message:|notes/|fieldnotes/)|"
+    r"Submission PR |Authorship mismatch:|Prose check failed:|"
+    r"Submissions format check failed:|This PR adds files |"
+    r"oversized submission file:|(submissions/|suite/|tree )exceeds budget:|"
+    r"failing closed:|refused|error)"
+)
+_PROSE_ITEM = re.compile(r"^  (PR body:|notes/|fieldnotes/|commit [0-9a-f]+ message:|.+ \(added line\):)")
 
 
 def gh(*args, input_text=None):
@@ -38,12 +50,20 @@ def neutralise(line: str) -> str:
 
 def summary(log: str):
     out = []
+    keep_detail = False
     for raw in log.splitlines():
         parts = raw.split("\t", 2)
         text = parts[-1] if len(parts) == 3 else raw
         text = re.sub(r"^\S+Z ", "", text)
+        if keep_detail and text.startswith("    "):
+            out.append(neutralise(text))
+            keep_detail = False
+            continue
+        keep_detail = False
         if KEEP.match(text):
             out.append(neutralise(text))
+            if _PROSE_ITEM.match(text):
+                keep_detail = True
     return out[-MAX_LINES:]
 
 

@@ -87,9 +87,11 @@ uv run --frozen python verify/verify.py submissions/<id>/
 
 The receipt states whether the circuit passes, its resources (T-count, T-depth, ancillas and more) and its error.
 
-Then run every pull-request check locally, against `origin/main`, as the GitHub login that will open the pull request (the duplicate check needs `gh` signed in):
+Then commit `submissions/<id>/` on a branch and run every pull-request check locally, against `origin/main`, as the GitHub login that will open the pull request (the duplicate check needs `gh` signed in; `preflight` diffs committed changes against `origin/main` and refuses uncommitted files under `submissions/`):
 
 ```sh
+git add submissions/<id>/
+git commit -m "Submit <id>"
 make preflight AUTHOR=<your-github-login>
 ```
 
@@ -107,6 +109,8 @@ The rules are on the board's Rules page and in the [README](README.md#what-count
 - **Record:** your entry is on its task's Pareto frontier of T-count, T-depth and ancillas.
 - **Board-advancing:** it moved that frontier when it merged.
 - **Significant record:** it cleared the 5% bar against a frontier point that uses no more ancillas than it does.
+
+**T-depth** is counted on the raw circuit in submitted gate order (no commutation or simplification): each qubit carries a counter starting at 0, `T` and `Tdg` increment it by 1, single-qubit Cliffords leave it unchanged, and every `CNOT`/`CZ` sets both qubits' counters to their maximum. T-depth is the largest final counter.
 
 Entries are judged in merge order, against the baselines and the significant records merged before them.
 

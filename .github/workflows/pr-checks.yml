@@ -93,8 +93,8 @@ jobs:
           BASE: ${{ github.base_ref }}
         run: |
           if [ -f verify/verify_changed.py ]; then
-            uv sync --frozen
-            uv run --frozen python verify/verify_changed.py --root ../submitted --base "origin/$BASE" \
+            uv sync --frozen --no-dev
+            uv run --frozen --no-dev python verify/verify_changed.py --root ../submitted --base "origin/$BASE" \
               --out-dir "$RUNNER_TEMP/receipts"
           elif [ -f verify/validator_manifest.json ]; then
             echo "::error::verify/verify_changed.py is missing from the trusted checkout"

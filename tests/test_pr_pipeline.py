@@ -47,10 +47,15 @@ def test_a_new_unpinned_check_is_caught(tmp_path, capsys):
 
 
 def test_workflows_and_suite_pins_are_trusted():
+    import check_submission_scope as scope
     files = cvi.trusted_files(str(ROOT))
     for rel in (".github/workflows/pr-checks.yml", ".github/CODEOWNERS", "suite/suite.json",
-                "suite/tasks/MANIFEST.json", "uv.lock", "verify/verify.py", "verify/run_pr_checks.py"):
+                "suite/tasks/MANIFEST.json", "uv.lock", ".python-version", "verify/verify.py",
+                "verify/run_pr_checks.py", "schemas/submission.schema.json", "schemas/PINS.json"):
         assert rel in files
+    assert scope.is_critical(".python-version")
+    for rel in ("verify/envelope_schema.py", "schemas/submission.schema.json", "schemas/PINS.json"):
+        assert rel in verify.VERIFIER_FILES
 
 
 # --- check runner ---

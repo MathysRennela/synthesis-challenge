@@ -113,8 +113,16 @@ def sha256_file(path) -> str:
     return sha256_bytes(pathlib.Path(path).read_bytes())
 
 
-VERIFIER_FILES = ("verify/verify.py", "verify/hamiltonian.py", "verify/frontier.py", "suite/suite.json",
-                  "suite/tasks/MANIFEST.json")
+VERIFIER_FILES = (
+    "verify/verify.py",
+    "verify/hamiltonian.py",
+    "verify/frontier.py",
+    "verify/envelope_schema.py",
+    "schemas/submission.schema.json",
+    "schemas/PINS.json",
+    "suite/suite.json",
+    "suite/tasks/MANIFEST.json",
+)
 
 
 def verifier_hashes():
