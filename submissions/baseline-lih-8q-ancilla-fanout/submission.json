@@ -14,30 +14,30 @@
  "method": {
   "name": "second-order Trotter + gridsynth (Ross-Selinger)",
   "tags": [
-   "trotter-product"
+   "commuting-groups"
   ]
  },
  "recipe": {
   "script": "baselines/baselines.py",
   "variant": "trotter2-gridsynth-fanout",
   "steps": 1,
-  "rotation_precision": 2.3607330220238557e-05,
-  "pygridsynth": "2.0.0"
+  "rotation_precision": 2.449339211387111e-05,
+  "pygridsynth": "2.0.0",
+  "max_error_over_epsilon": 0.98
  },
  "self_reported": {
-  "rotations": 417,
+  "rotations": 409,
   "identity_rotations": 0,
   "identity_term_fraction": 0.0,
-  "achieved_over_epsilon": 0.8308900502481275,
-  "tuning_seconds": 313.3
+  "achieved_over_epsilon": 0.8796046341192093
  },
  "artifact": {
   "kind": "synthesis-circuit",
   "path": "circuit.txt",
-  "sha256": "441727d3d61f2e19e9694fd2f160096066314c2dd9632bb0b1b1e70dc3ec2e11"
+  "sha256": "e076aa5d59baeb3d59ee678200c5e93c518eea90c2df7c6948e003f7e61c4d12"
  },
  "provenance": {
   "source_repository": "https://github.com/unitaryfoundation/synthesis-challenge",
-  "source_revision": "d559e94785505c4b2bdeab67f3009463f24f24c9"
+  "source_revision": "f3ff01b6eebecaafb791df02eb5a2b90ff9a59e1"
  }
 }
