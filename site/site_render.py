@@ -271,6 +271,7 @@ def page_hero(title, lead, rel=""):
         "<nav class=topnav>"
         f'<a href="{rel}index.html">Board</a>'
         f'<a href="{rel}significant-records.html">Significant records</a>'
+        f'<a href="{rel}fieldnotes.html">Fieldnotes</a>'
         f'<a href="{rel}rules.html">Rules</a>'
         f'<a href="{rel}references.html">References</a>'
         f'<a href="{REPO_ROOT}">{GH_ICON}GitHub</a>'

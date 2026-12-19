@@ -19,6 +19,9 @@ def leaderboard_rows(board):
         res = r.get("resources") or {}
         err = r.get("error") or {}
         env = e["envelope"]
+        method = env.get("method") if isinstance(env.get("method"), dict) else {}
+        tags = method.get("tags") if isinstance(method.get("tags"), list) else []
+        regime = env.get("training_regime")
         rows.append({
             "task_id": tid,
             "submission_id": e["id"],
@@ -26,6 +29,9 @@ def leaderboard_rows(board):
             "level": e["level"],
             "board_advancing": bool(e.get("board_advancing")),
             "on_frontier": e["id"] in frontier_of.get(tid, set()),
+            "badges": list(e.get("badges") or []),
+            "method_tags": [str(t) for t in tags],
+            "training_regime": regime if isinstance(regime, str) else None,
             **{a: res.get(a) for a in AXES},
             "achieved_error": err.get("achieved_error"),
             "numerical_upper_bound": err.get("numerical_upper_bound"),
@@ -51,6 +57,8 @@ def leaderboard_csv(board):
     for r in rows:
         r = dict(r)
         r["authors"] = " ".join(r.get("authors", []))
+        r["badges"] = " ".join(r.get("badges", []))
+        r["method_tags"] = " ".join(r.get("method_tags", []))
         # A leading =, +, - or @ would be read as a formula by a spreadsheet.
         for k, v in r.items():
             if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r"):

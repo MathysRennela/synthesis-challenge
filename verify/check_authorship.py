@@ -239,6 +239,26 @@ def parse_args(argv):
     return args
 
 
+def touched_notes(base, root=ROOT):
+    """Sorted notes/<id>.md paths added or modified relative to base (excluding index files), or None on git error."""
+    import re
+    note_re = re.compile(r"notes/([a-z0-9][a-z0-9-]{0,127})\.md")
+    try:
+        out = _git(root, "diff", "-z", "--name-only", "--no-renames", "--diff-filter=AM", f"{base}...HEAD", "--", "notes")
+    except subprocess.CalledProcessError as e:
+        print(f"(could not diff notes/ vs {base}: {(e.stderr or str(e)).strip()})")
+        return None
+    except Exception as e:
+        print(f"(could not diff notes/ vs {base}: {e})")
+        return None
+    found = []
+    for rel in (p for p in out.split("\0") if p):
+        m = note_re.fullmatch(rel)
+        if m:
+            found.append((rel, m.group(1)))
+    return sorted(found)
+
+
 def main(argv):
     try:
         args = parse_args(argv)
@@ -246,6 +266,7 @@ def main(argv):
         return e.code if isinstance(e.code, int) else 2
     author, root = args.author, args.root
 
+    note_checks = []
     if args.paths:
         dirs = [os.path.dirname(p) if os.path.basename(p) == ENVELOPE_FILE else p for p in args.paths]
     else:
@@ -258,7 +279,13 @@ def main(argv):
         dirs, existing = changes
         for d in existing:
             print(f"skip  {d}: already on {args.base}; existing entries are not re-bound")
-    if not dirs:
+        notes = touched_notes(args.base, root)
+        if notes is None:
+            print("failing closed: note authorship cannot be checked without the diff")
+            return 1
+        added_ids = {os.path.basename(d) for d in dirs}
+        note_checks = [(rel, sid) for rel, sid in notes if sid not in added_ids]
+    if not dirs and not note_checks:
         print("no added submissions to check")
         return 0
 
@@ -269,6 +296,18 @@ def main(argv):
             print(f"ok    {d}: {ok}")
         else:
             violations.append((d, why))
+
+    for rel, sid in note_checks:
+        sub_path = os.path.join(root, SUBMISSIONS, sid, ENVELOPE_FILE)
+        doc, why = load_envelope(sub_path)
+        if why:
+            violations.append((rel, f"no matching submission at {SUBMISSIONS}/{sid}/{ENVELOPE_FILE} ({why})"))
+            continue
+        hs = handles(doc)
+        if author not in hs:
+            violations.append((rel, f"note for {sid} may only be edited by its authors {['@' + h for h in hs]}, not @{author}"))
+        else:
+            print(f"ok    {rel}: PR author @{author} is an author of {sid}")
 
     if violations:
         print(

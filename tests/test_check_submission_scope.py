@@ -266,3 +266,34 @@ def test_classify_mode_tier_1_exit_0(tmp_path, capsys):
 def test_paths_git_would_quote_are_seen_and_refused(tmp_path, capsys, rel):
     assert _check(tmp_path, {rel: CIRCUIT}) == 1
     assert "no submission changed" not in capsys.readouterr().out
+
+
+def test_matching_note_alongside_submission_passes(tmp_path):
+    assert _check(tmp_path, {**_entry("alice-h2-1"), "notes/alice-h2-1.md": "How I synthesized it.\n"}) == 0
+
+
+def test_mismatched_note_alongside_submission_is_refused(tmp_path, capsys):
+    assert _check(tmp_path, {**_entry("alice-h2-1"), "notes/other-entry.md": "Wrong id.\n"}) == 1
+    out = capsys.readouterr().out
+    assert "outside the submission surface" in out and "notes/other-entry.md" in out
+
+
+def test_modifying_existing_note_in_submission_pr_is_refused(tmp_path, capsys):
+    base = {**BASE, "notes/alice-h2-1.md": "old\n"}
+    assert _check(tmp_path, {**_entry("alice-h2-1"), "notes/alice-h2-1.md": "new\n"}, base_files=base) == 1
+    assert "modifies or deletes notes/alice-h2-1.md" in capsys.readouterr().out
+
+
+def test_executable_note_alongside_submission_is_refused(tmp_path, capsys):
+    root, base = _repo(tmp_path, BASE, _entry("alice-h2-1"))
+    note = tmp_path / "repo" / "notes" / "alice-h2-1.md"
+    note.parent.mkdir(parents=True, exist_ok=True)
+    note.write_text("hi\n")
+    note.chmod(0o755)
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "exec note"], cwd=root, check=True
+    )
+    assert S.main(["--root", root, "--base", base]) == 1
+    assert "100644" in capsys.readouterr().out
+

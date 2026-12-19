@@ -11,9 +11,9 @@ import json
 from fractions import Fraction
 
 from site_charts import running_best_svg
-from site_data import best
-from site_render import REPO, SITE_URL, authors_compact, authors_html, draft_banner, head, page_footer, page_hero, \
-    safe_url
+from site_data import BADGE_INFO, best
+from site_render import REPO, SITE_URL, authors_compact, authors_html, draft_banner, head, md_to_html, page_footer, \
+    page_hero, safe_url
 
 LEVEL_TEXT = {"invalid": "invalid", "valid": "valid", "record": "record", "significant_record": "significant record"}
 
@@ -44,6 +44,21 @@ def level_chip(e):
         if e.get("board_advancing") else "")
 
 
+def badge_chips(e):
+    out = []
+    for slug in e.get("badges") or []:
+        label, title = BADGE_INFO.get(slug, (slug, slug))
+        out.append(f"<span class='badge' title='{esc(title)}'>{esc(label)}</span>")
+    return " ".join(out)
+
+
+def _entry_tags(e):
+    env = e.get("envelope") or {}
+    method = env.get("method") if isinstance(env.get("method"), dict) else {}
+    tags = method.get("tags") if isinstance(method.get("tags"), list) else []
+    return [str(t) for t in tags if isinstance(t, str) and t.strip()]
+
+
 def task_href(tid, rel=""):
     return f"{rel}tasks/{esc(tid)}.html"
 
@@ -61,22 +76,29 @@ def _close(rel=""):
     return "</main>" + page_footer(rel) + "</body></html>"
 
 
-def entry_row(e, rel=""):
+def entry_row(e, rel="", *, show_tags=False):
     r = e["receipt"]
     res = r.get("resources") or {}
     env = e["envelope"]
     authors = env.get("authors") if isinstance(env.get("authors"), list) else []
+    tags = _entry_tags(e)
     ratio = ""
     if r.get("error") and r["error"].get("achieved_error") is not None:
         ratio = f"{r['error']['achieved_error'] / r['error']['epsilon_target']:.3f}"
-    return ("<tr>"
+    badges = badge_chips(e)
+    lvl_cell = level_chip(e) + (f" {badges}" if badges else "")
+    tag_attr = f" data-tags='{esc(' '.join(tags))}'" if show_tags else ""
+    tag_cell = (f"<td>{''.join(f'<span class=tagpill>{esc(t)}</span>' for t in tags) or '-'}</td>"
+                if show_tags else "")
+    return (f"<tr{tag_attr}>"
             f"<td><a href='{entry_href(e['id'], rel)}'>{esc(e['id'])}</a></td>"
-            f"<td>{level_chip(e)}</td>"
+            f"<td>{lvl_cell}</td>"
             f"<td class=num>{num(res.get('t_count', '-'))}</td>"
             f"<td class=num>{num(res.get('t_depth', '-'))}</td>"
             f"<td class=num>{num(res.get('ancillas', '-'))}</td>"
             f"<td class=num>{num(res.get('cnot_count', '-'))}</td>"
             f"<td class=num>{ratio}</td>"
+            f"{tag_cell}"
             f"<td>{authors_compact([str(a) for a in authors])}</td>"
             "</tr>")
 
@@ -84,6 +106,21 @@ def entry_row(e, rel=""):
 TABLE_HEAD = ("<table class=board><thead><tr><th>Entry</th><th>Level</th><th class=num>T-count</th>"
               "<th class=num>T-depth</th><th class=num>Ancillas</th><th class=num>CNOTs</th>"
               "<th class=num>&epsilon;<sub>op</sub>/&epsilon;</th><th>Authors</th></tr></thead><tbody>")
+
+TAGGED_TABLE_HEAD = ("<table class=board data-filterable><thead><tr><th>Entry</th><th>Level</th><th class=num>T-count</th>"
+                     "<th class=num>T-depth</th><th class=num>Ancillas</th><th class=num>CNOTs</th>"
+                     "<th class=num>&epsilon;<sub>op</sub>/&epsilon;</th><th>Method tags</th><th>Authors</th></tr></thead><tbody>")
+
+TAG_FILTER_SCRIPT = (
+    "<script>(function(){var bar=document.querySelector('.tagfilter'),"
+    "tbl=document.querySelector('table[data-filterable]');if(!bar||!tbl)return;"
+    "bar.addEventListener('click',function(ev){var b=ev.target.closest('button[data-tag]');"
+    "if(!b)return;var tag=b.getAttribute('data-tag');"
+    "bar.querySelectorAll('button').forEach(function(x){x.classList.toggle('active',x===b);});"
+    "tbl.querySelectorAll('tbody tr').forEach(function(tr){"
+    "var ts=(tr.getAttribute('data-tags')||'').split(' ').filter(Boolean);"
+    "tr.hidden=!!tag&&ts.indexOf(tag)===-1;});});})();</script>"
+)
 
 
 def home_page(board):
@@ -127,9 +164,11 @@ def home_page(board):
 def task_page(board, tid):
     tb = board["tasks"][tid]
     task = tb["task"]
-    status = board["suite"].get("status")
+    suite = board["suite"]
+    status = suite.get("status")
     rel = "../"
-    ents = {e["id"]: e for e in tb["baselines"] + tb["submissions"]}
+    all_entries = tb["baselines"] + list(reversed(tb["submissions"]))
+    ents = {e["id"]: e for e in all_entries}
     P = _shell(tid.split(".", 1)[1], f"tasks/{tid}.html", esc(task["description"]), status, rel)
     P.append("<main class=wrap>")
     P.append("<h2>Task</h2><dl class=facts>"
@@ -158,8 +197,18 @@ def task_page(board, tid):
     P.append("</div>")
     P.append("<h2>Best T-count after each merge</h2>" + (running_best_svg(tb) if any(e["receipt"].get("passed") for e in tb["submissions"]) else
              "<p>No merged submissions yet: the baselines set the bar.</p>"))
-    P.append("<h2>All entries</h2>" + TABLE_HEAD + "".join(entry_row(e, rel) for e in tb["baselines"])
-             + "".join(entry_row(e, rel) for e in reversed(tb["submissions"])) + "</tbody></table>")
+    vocab = suite.get("method_tags") or {}
+    present_tags = sorted({t for e in all_entries for t in _entry_tags(e) if t in vocab})
+    P.append("<h2>All entries</h2>")
+    if present_tags:
+        btns = ["<button type=button class=active data-tag=''>All</button>"]
+        for t in present_tags:
+            btns.append(f"<button type=button data-tag='{esc(t)}' title='{esc(vocab[t])}'>{esc(t)}</button>")
+        P.append("<div class=tagfilter aria-label='Filter entries by method tag'>"
+                 "<span>Filter by tag:</span>" + "".join(btns) + "</div>")
+    P.append(TAGGED_TABLE_HEAD + "".join(entry_row(e, rel, show_tags=True) for e in all_entries) + "</tbody></table>")
+    if present_tags:
+        P.append(TAG_FILTER_SCRIPT)
     P.append(_close(rel))
     return "\n".join(P)
 
@@ -173,7 +222,8 @@ def entry_page(board, sid):
     P = _shell(sid, f"entries/{sid}.html", f"Entry for <a href='{task_href(e['task_id'], rel)}'>"
                f"{esc(e['task_id'])}</a>" if e["task_id"] in board["tasks"] else "Entry", status, rel)
     P.append("<main class=wrap>")
-    P.append(f"<p>{level_chip(e)}</p>")
+    badges = badge_chips(e)
+    P.append(f"<p>{level_chip(e)}{' ' + badges if badges else ''}</p>")
     if not r.get("passed"):
         P.append(f"<p><b>Not valid:</b> {esc(r.get('reason'))}</p>")
     res = r.get("resources") or {}
@@ -182,6 +232,10 @@ def entry_page(board, sid):
     if r.get("error"):
         P.append("<h2>Verified error</h2><dl class=facts>"
                  + "".join(f"<dt>{esc(k)}</dt><dd>{esc(v)}</dd>" for k, v in r["error"].items()) + "</dl>")
+    if e.get("badges"):
+        P.append("<h2>Verified badges</h2><dl class=facts>"
+                 + "".join(f"<dt>{esc(BADGE_INFO[b][0])}</dt><dd>{esc(BADGE_INFO[b][1])}</dd>"
+                           for b in e["badges"] if b in BADGE_INFO) + "</dl>")
     sig = e.get("significance")
     if sig and not e["baseline"]:
         P.append("<h2>Significance</h2><dl class=facts>"
@@ -197,6 +251,8 @@ def entry_page(board, sid):
              f"<dt>Authors</dt><dd>{authors_html([str(a) for a in authors])}</dd>"
              f"<dt>Method</dt><dd>{esc(method.get('name', '-'))}</dd>"
              f"<dt>Tags</dt><dd>{esc(', '.join(str(t) for t in tags))}</dd>")
+    if isinstance(env.get("training_regime"), str) and env["training_regime"]:
+        P.append(f"<dt>Regime</dt><dd class=selfrep>{esc(env['training_regime'])} (self-reported)</dd>")
     src = prov.get("source_repository")
     if isinstance(src, str):
         try:
@@ -215,6 +271,8 @@ def entry_page(board, sid):
     if e.get("merge_index") is not None:
         P.append(f"<dt>Merge order</dt><dd>{e['merge_index'] + 1} of {len(board['merged_order'])}</dd>")
     P.append("</dl>")
+    if e.get("note_md"):
+        P.append(f"<h2>Write-up</h2><div class=note>{md_to_html(e['note_md'])}</div>")
     P.append(f"<p><a href='{REPO}/submissions/{esc(sid)}/circuit.txt'>circuit.txt</a> &middot; "
              f"<a href='{REPO}/submissions/{esc(sid)}/submission.json'>submission.json</a> &middot; "
              f"<a href='{rel}receipts/{esc(sid)}.json'>verifier receipt</a></p>")
@@ -248,6 +306,10 @@ def rules_page(board):
              "The significance frontier is the baselines plus the significant records merged before the entry, "
              "judged in merge order. Using fewer ancillas alone is not significant. "
              f"The bar is {esc(suite.get('significance_bar_status', ''))}.</p>")
+    P.append("<h2>Verified badges</h2><p>Badges are awarded strictly from verifier receipts, never self-reported "
+             "fields:</p><dl class=facts>"
+             + "".join(f"<dt><code>{esc(slug)}</code> ({esc(label)})</dt><dd>{esc(desc)}</dd>"
+                       for slug, (label, desc) in BADGE_INFO.items()) + "</dl>")
     rule = suite.get("evolution_time_rule")
     if rule:
         P.append("<h2>Evolution times</h2><p>" + esc(rule.rstrip(".")) + ".</p>")
@@ -277,6 +339,33 @@ def significant_records_page(board):
                      f"<td>{esc(', '.join(s['advances_by']))}</td><td>{esc(s['significance_witness'])}</td>"
                      f"<td class=num>{e['merge_index'] + 1}</td></tr>")
         P.append("</tbody></table>")
+    P.append(_close())
+    return "\n".join(P)
+
+
+def fieldnotes_page(board):
+    P = _shell("Fieldnotes", "fieldnotes.html", "Dated research notes on synthesis attempts, including approaches "
+               "that did not advance the frontier.", board["suite"].get("status"), "")
+    P.append("<main class=wrap>")
+    notes = board.get("fieldnotes") or []
+    if not notes:
+        P.append("<p>No fieldnotes yet. See <a href='" + REPO + "/SUBMIT.md'>SUBMIT.md</a> for how to add one.</p>")
+    else:
+        for fn in notes:
+            meta = fn["meta"]
+            title = meta.get("title") or fn["slug"]
+            bits = []
+            if meta.get("date"):
+                bits.append(esc(meta["date"]))
+            if meta.get("author"):
+                bits.append(authors_html([meta["author"]]))
+            if meta.get("task"):
+                bits.append(f"<code>{esc(meta['task'])}</code>")
+            P.append("<article class=fieldnote>"
+                     f"<h3>{esc(title)}</h3>"
+                     + (f"<p class=fnmeta>{' &middot; '.join(bits)}</p>" if bits else "")
+                     + md_to_html(fn["body"])
+                     + "</article>")
     P.append(_close())
     return "\n".join(P)
 

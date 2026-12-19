@@ -1072,4 +1072,15 @@ dl.facts dt{{font-weight:700}}
 .chart .pt.sig{{fill:{HILITE};stroke:{DARK}}}
 .chart text{{font-size:11px;fill:#555}}
 .selfrep{{color:#777;font-style:italic}}
+.badge{{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;
+ background:#eef7f2;color:{EXACT};border:1px solid #b8e3cd;white-space:nowrap;margin:1px 2px 1px 0}}
+.tagpill{{display:inline-block;padding:1px 6px;border-radius:4px;font-size:11px;
+ background:#f4f4f6;color:#444;border:1px solid #e0e0e6;white-space:nowrap;margin:1px 2px}}
+.tagfilter{{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px;align-items:center}}
+.tagfilter button{{font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid #ccc;
+ background:#fff;color:#222;cursor:pointer}}
+.tagfilter button.active{{background:{ACCENT};color:#fff;border-color:{ACCENT}}}
+.note,.fieldnote{{border:1px solid #e5e5e5;border-radius:10px;padding:14px 18px;margin:14px 0;background:#fafafa}}
+.fieldnote h3{{margin:0 0 6px}}
+.fnmeta{{font-size:12.5px;color:#666;margin:0 0 10px}}
 """

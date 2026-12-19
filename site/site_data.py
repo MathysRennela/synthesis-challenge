@@ -7,6 +7,7 @@ provenance, which the pages label as such.
 """
 
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -16,6 +17,81 @@ import frontier  # noqa: E402
 import verify  # noqa: E402
 
 LEVELS = ("invalid", "valid", "record", "significant_record")
+MAX_NOTE_BYTES = 32 * 1024
+HEADROOM_RATIO = 0.98
+CLEAN_ANCILLA_TOL = 1e-12
+
+# Verified badges: every badge is computed solely from the trusted verifier's
+# receipt and suite pins, never from a self-reported envelope field.
+BADGE_INFO = {
+    "verified-current": ("verified", "Verified passing by the current pinned verifier and suite"),
+    "error-headroom": ("<=0.98 eps", "Verified error is at most 0.98 of epsilon"),
+    "zero-ancilla": ("0 ancillas", "Verified ancilla-free circuit"),
+    "clean-ancilla": ("clean ancillas", "Ancillas uncomputed with verified leakage <= 1e-12"),
+}
+_FRONTMATTER_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?(.*)\Z", re.S)
+
+
+def compute_badges(receipt: dict, suite: dict, vhashes: dict):
+    """Return sorted list of verified badge slugs proved by `receipt`."""
+    if not receipt.get("passed"):
+        return []
+    badges = []
+    if (
+        receipt.get("evaluator_sha256") == vhashes
+        and receipt.get("manifest_sha256") == suite.get("tasks_manifest_sha256")
+    ):
+        badges.append("verified-current")
+    err = receipt.get("error") or {}
+    eps = err.get("epsilon_target")
+    ach = err.get("achieved_error")
+    if isinstance(eps, (int, float)) and isinstance(ach, (int, float)) and eps > 0 and ach <= HEADROOM_RATIO * eps:
+        badges.append("error-headroom")
+    res = receipt.get("resources") or {}
+    anc = res.get("ancillas")
+    if anc == 0:
+        badges.append("zero-ancilla")
+    elif isinstance(anc, int) and anc > 0:
+        leak = err.get("ancilla_leakage")
+        if isinstance(leak, (int, float)) and leak <= CLEAN_ANCILLA_TOL:
+            badges.append("clean-ancilla")
+    return badges
+
+
+def _read_note_text(path: pathlib.Path):
+    """Read a regular UTF-8 note under MAX_NOTE_BYTES, or None if absent/invalid."""
+    raw = verify._read_regular(path, MAX_NOTE_BYTES, path.name)
+    if isinstance(raw, str):
+        return None
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def _load_fieldnotes(root: pathlib.Path):
+    """Load fieldnotes/*.md (regular files only), newest filename/date first."""
+    fdir = root / "fieldnotes"
+    if not fdir.is_dir() or fdir.is_symlink():
+        return []
+    items = []
+    for p in sorted(fdir.glob("*.md"), reverse=True):
+        if p.name in ("README.md", "TEMPLATE.md"):
+            continue
+        text = _read_note_text(p)
+        if text is None:
+            continue
+        meta, body = {}, text
+        m = _FRONTMATTER_RE.match(text)
+        if m:
+            for line in m.group(1).splitlines():
+                k, sep, v = line.partition(":")
+                if sep and k.strip():
+                    meta[k.strip().lower()] = v.strip().strip("\"'")
+            body = m.group(2)
+        items.append({"slug": p.stem, "path": f"fieldnotes/{p.name}", "meta": meta, "body": body})
+    items.sort(key=lambda x: (x["meta"].get("date", ""), x["slug"]), reverse=True)
+    return items
 
 
 def _git_added_order(root: pathlib.Path):
@@ -46,7 +122,9 @@ def load_board(root=ROOT):
     """Verify every submission under `root` and replay each task's levels, in merge order."""
     root = pathlib.Path(root)
     suite = verify.load_suite()
+    vhashes = verify.verifier_hashes()
     baseline_ids = set(suite["baselines"])
+    notes_dir = root / "notes"
     entries = {}
     for d in sorted((root / "submissions").glob("*/")):
         if not (d / verify.ENVELOPE_FILE).is_file():
@@ -69,12 +147,17 @@ def load_board(root=ROOT):
             task_id = declared[0].partition("@")[0]
         if task_id not in {t["id"] for t in suite["tasks"]}:
             task_id = None
+        note_md = None
+        if notes_dir.is_dir() and not notes_dir.is_symlink():
+            note_md = _read_note_text(notes_dir / f"{sid}.md")
         entries[sid] = {
             "id": sid,
             "receipt": receipt,
             "envelope": env,
             "baseline": sid in baseline_ids,
             "task_id": task_id,
+            "badges": compute_badges(receipt, suite, vhashes),
+            "note_md": note_md,
         }
 
     missing = sorted(s for s in baseline_ids if s not in entries or not entries[s]["receipt"].get("passed"))
@@ -129,7 +212,13 @@ def load_board(root=ROOT):
         entries[s]["level"] = "invalid"
         entries[s]["board_advancing"] = False
         entries[s]["significance"] = None
-    return {"suite": suite, "tasks": tasks, "entries": entries, "merged_order": merged_ids}
+    return {
+        "suite": suite,
+        "tasks": tasks,
+        "entries": entries,
+        "merged_order": merged_ids,
+        "fieldnotes": _load_fieldnotes(root),
+    }
 
 
 def best(task_board, axis):

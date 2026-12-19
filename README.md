@@ -30,6 +30,7 @@ The task files are under [`suite/tasks/`](suite/tasks/), pinned by SHA-256 in `s
 - **Record:** the entry is on the task's Pareto frontier: no other entry is at least as good on all of T-count, T-depth and ancillas and better on one. Entries that tie are co-records, and a record loses that status when a later entry beats it.
 - **Board-advancing:** the entry was a record when it merged and did not merely tie an earlier entry, so it moved the Pareto frontier. The flag stays after the entry is beaten.
 - **Significant record:** the entry was board-advancing when it merged, and against some point of its significance frontier that uses no more ancillas than it does, it cuts T-count by at least 5% while T-depth rises by at most 5%, or cuts T-depth by at least 5% while T-count rises by at most 5%. Its significance frontier is the baselines plus the significant records merged before it. Using fewer ancillas is never significant on its own; it shows as a record in a smaller ancilla cell. Significant records are settled on `main` in merge order, and only on scored tasks: the H₂ smoke task has valid entries and records but no significant records. A significant record keeps its level after it is beaten.
+- **Verified badges:** chips computed strictly from the verifier's receipt (never from self-reported fields): `verified-current` (passed under the current pinned verifier and suite manifest), `error-headroom` (verified error at most 0.98 ε), `zero-ancilla` (0 ancillas), and `clean-ancilla` (ancillas uncomputed with verified leakage at most 10⁻¹²).
 
 ## Scope
 
@@ -65,12 +66,12 @@ uv run --frozen pytest -q
 
 ## Pull requests
 
-A submission pull request adds exactly one new `submissions/<id>/` directory and touches nothing else; an entry is never edited or deleted after merge, and a correction is a new submission. Its author must be listed in `authors`. CI checks out the base branch as a trusted tree and runs every check from there against the pull request:
+A submission pull request adds exactly one new `submissions/<id>/` directory (plus an optional matching `notes/<id>.md` write-up) and touches nothing else; an entry is never edited or deleted after merge, and a correction is a new submission. Its author must be listed in `authors`. Dated research notes on attempts, including abandoned approaches, go in `fieldnotes/` in their own pull request. CI checks out the base branch as a trusted tree and runs every check from there against the pull request:
 
-- scope: one new submission, and never submission data together with trusted code;
-- authorship: GitHub handles only, the PR author listed, no model or tool named as an author (declare AI help in `provenance.agent_model`), and baselines only from maintainers;
+- scope: one new submission (plus optional `notes/<id>.md`), and never submission data together with trusted code;
+- authorship: GitHub handles only, the PR author listed, no model or tool named as an author (declare AI help in `provenance.agent_model`), follow-up `notes/<id>.md` PRs restricted to `<id>`'s authors, and baselines only from maintainers;
 - duplicates: no circuit byte-identical to one on `main` or in another open pull request;
-- size and content: plain text only, under the per-file caps;
+- size and content: plain text only, under the per-file caps (32 KiB for notes);
 - format: `submission.json` in its canonical formatting;
 - prose: the PR body and notes cite only paths a reader can open, and no line the PR adds, and no commit message, names an organisation repository that isn't listed as public (by `unitaryfoundation/<name>`, a `<name>#<number>` reference, or a few known private names checked by hash). A bare name outside those forms is the contributor's responsibility;
 - validator integrity: every trusted file matches `verify/validator_manifest.json`.

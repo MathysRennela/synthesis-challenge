@@ -224,3 +224,21 @@ def test_committed_baselines_bind_to_a_maintainer():
     assert dirs
     assert check_authorship.main(["--author", "mathysrennela", "--maintainers", MAINTAINERS, *dirs]) == 0
     assert check_authorship.main(["--author", "mathysrennela", *dirs]) == 1
+
+
+def test_followup_note_by_entry_author_binds(repo):
+    write_file(repo, "notes/alice-h2.md", "Write-up for alice-h2.\n")
+    assert run(repo, "alice") == 0
+
+
+def test_followup_note_by_non_author_is_rejected(repo, capsys):
+    write_file(repo, "notes/alice-h2.md", "Not my entry.\n")
+    assert run(repo, "bob") == 1
+    assert "alice-h2" in capsys.readouterr().out
+
+
+def test_followup_note_for_missing_submission_is_rejected(repo, capsys):
+    write_file(repo, "notes/no-such-entry.md", "Orphan note.\n")
+    assert run(repo, "alice") == 1
+    assert "no matching submission" in capsys.readouterr().out
+

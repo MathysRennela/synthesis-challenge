@@ -52,8 +52,10 @@ MAX_BLOB_BYTES = 2_000_000
 # This script runs before any environment is installed, so it does not import verify.py.
 MAX_CIRCUIT_BYTES = 8 * 1024 * 1024
 MAX_ENVELOPE_BYTES = 256 * 1024
+MAX_NOTE_BYTES = 32 * 1024
 CIRCUIT_PATH = re.compile(r"submissions/[^/]+/circuit\.txt")
 ENVELOPE_PATH = re.compile(r"submissions/[^/]+/submission\.json")
+NOTE_PATH = re.compile(r"(notes|fieldnotes)/[^/]+\.md")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from check_submission_scope import REGULAR_MODE as SUBMISSION_FILE_MODE  # noqa: E402  one rule for both checks
 
@@ -136,6 +138,8 @@ def size_cap(rel, max_bytes, circuit_max_bytes, envelope_max_bytes):
         return circuit_max_bytes, "circuit.txt"
     if ENVELOPE_PATH.fullmatch(rel):
         return envelope_max_bytes, "submission.json"
+    if NOTE_PATH.fullmatch(rel):
+        return MAX_NOTE_BYTES, "note"
     return max_bytes, "file a PR adds"
 
 

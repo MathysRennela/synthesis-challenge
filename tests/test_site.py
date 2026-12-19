@@ -56,7 +56,7 @@ def _built(tmp_path_factory, smoke_circuit):
 
 def test_every_page_and_export_is_written(built):
     out, board = built
-    for rel in ("index.html", "rules.html", "significant-records.html", "references.html", "404.html",
+    for rel in ("index.html", "rules.html", "significant-records.html", "fieldnotes.html", "references.html", "404.html",
                 "style.css", "favicon.svg", "leaderboard.json", "leaderboard.csv", "stats.json", "feed.xml",
                 "sitemap.xml", "robots.txt", "llms.txt", ".nojekyll"):
         assert (out / rel).is_file(), rel
@@ -96,7 +96,7 @@ def test_exports_are_consistent_with_the_board(built):
     stats = json.loads((out / "stats.json").read_text())
     assert stats["submissions"] == 3 and stats["valid_submissions"] == 1  # the malformed author is refused
     sitemap = (out / "sitemap.xml").read_text()
-    assert "index.html" in sitemap and "404.html" not in sitemap
+    assert "index.html" in sitemap and "fieldnotes.html" in sitemap and "404.html" not in sitemap
 
 
 def test_every_page_carries_the_draft_banner_until_freeze(built):
@@ -174,6 +174,7 @@ def test_rules_show_the_bar_as_a_percentage(built):
     rules = (out / "rules.html").read_text()
     assert "at least 5%" in rules and "at least 0.05" not in rules
     assert "<h2>T-depth</h2>" in rules and "submitted gate order" in rules
+    assert "<h2>Verified badges</h2>" in rules and "verified-current" in rules
     assert "<p>.</p>" not in rules and ".." not in rules.split("Evolution times")[-1][:400]
 
 
@@ -190,3 +191,86 @@ def test_submit_template_is_canonical_json():
     text = (pathlib.Path(__file__).resolve().parent.parent / "SUBMIT.md").read_text()
     block = re.search(r"```json\n(.*?)\n```", text, re.S).group(1)
     assert block == json.dumps(json.loads(block), indent=1, ensure_ascii=False)
+
+
+def test_verified_badges_awarded_and_withheld():
+    suite = {"tasks_manifest_sha256": "m1"}
+    vh = {"verify.py": "h1"}
+    base_receipt = {
+        "passed": True,
+        "evaluator_sha256": vh,
+        "manifest_sha256": "m1",
+        "error": {"epsilon_target": 1e-3, "achieved_error": 5e-4, "ancilla_leakage": 0.0},
+        "resources": {"ancillas": 0},
+    }
+    assert site_data.compute_badges(base_receipt, suite, vh) == ["verified-current", "error-headroom", "zero-ancilla"]
+    # Invalid receipt earns zero badges.
+    assert site_data.compute_badges({**base_receipt, "passed": False}, suite, vh) == []
+    # Stale evaluator or manifest withholds verified-current.
+    stale = {**base_receipt, "manifest_sha256": "old"}
+    assert "verified-current" not in site_data.compute_badges(stale, suite, vh)
+    # Tight error (> 0.98 eps) withholds error-headroom.
+    tight = {**base_receipt, "error": {"epsilon_target": 1e-3, "achieved_error": 0.99e-3, "ancilla_leakage": 0.0}}
+    assert "error-headroom" not in site_data.compute_badges(tight, suite, vh)
+    # Positive ancillas earn clean-ancilla only when leakage <= 1e-12.
+    clean = {**base_receipt, "resources": {"ancillas": 2},
+             "error": {"epsilon_target": 1e-3, "achieved_error": 5e-4, "ancilla_leakage": 1e-13}}
+    assert "clean-ancilla" in site_data.compute_badges(clean, suite, vh)
+    assert "zero-ancilla" not in site_data.compute_badges(clean, suite, vh)
+    leaky = {**clean, "error": {"epsilon_target": 1e-3, "achieved_error": 5e-4, "ancilla_leakage": 1e-8}}
+    assert "clean-ancilla" not in site_data.compute_badges(leaky, suite, vh)
+
+
+def test_tag_filter_badges_regime_notes_and_fieldnotes(tmp_path, smoke_circuit, monkeypatch):
+    monkeypatch.setattr(verify, "load_suite", lambda s=no_baselines()[1]: s)
+    root = tmp_path / "repo"
+    add(root, "alpha-entry", smoke_circuit)
+    # Declare training_regime on alpha-entry
+    p = root / "submissions" / "alpha-entry" / "submission.json"
+    env = json.loads(p.read_text())
+    env["training_regime"] = "general"
+    p.write_text(json.dumps(env, indent=1) + "\n")
+    # Entry write-up with hostile HTML + orphan note for missing submission
+    (root / "notes").mkdir()
+    (root / "notes" / "alpha-entry.md").write_text("# Method\n\nUsed **Trotter** <script>alert(2)</script>\n")
+    (root / "notes" / "ghost-entry.md").write_text("Orphan note for missing entry.\n")
+    # Fieldnote with frontmatter + hostile HTML
+    (root / "fieldnotes").mkdir()
+    (root / "fieldnotes" / "2026-04-01-qdrift.md").write_text(
+        "---\n"
+        'title: "qDRIFT attempt <img src=x onerror=alert(3)>"\n'
+        'date: "2026-04-01"\n'
+        'author: "@alice"\n'
+        f'task: "{SMOKE}"\n'
+        "---\n\n"
+        "Abandoned due to **high T-count** <script>alert(4)</script>.\n"
+    )
+    out = tmp_path / "site"
+    build.build(out, root=root)
+
+    # Task page: tag filter bar, data-tags, badge chips, untouched frontier
+    task_html = (out / "tasks" / f"{SMOKE}.html").read_text()
+    assert "class=tagfilter" in task_html and "data-tag='trotter-product'" in task_html
+    assert "data-tags='trotter-product'" in task_html
+    assert "class='badge'" in task_html
+
+    # Entry page: badges, self-reported training_regime, escaped write-up
+    entry_html = (out / "entries" / "alpha-entry.html").read_text()
+    assert "<h2>Verified badges</h2>" in entry_html
+    assert "general (self-reported)" in entry_html
+    assert "<h2>Write-up</h2>" in entry_html and "<b>Trotter</b>" in entry_html
+    assert "<script>alert(2)</script>" not in entry_html
+
+    # Fieldnotes page: rendered & escaped; orphan note does not create a page or crash
+    fn_html = (out / "fieldnotes.html").read_text()
+    assert "qDRIFT attempt" in fn_html and "<b>high T-count</b>" in fn_html
+    assert "<img src=x" not in fn_html and "<script>alert(4)</script>" not in fn_html
+    assert not (out / "entries" / "ghost-entry.html").exists()
+
+    # leaderboard.json exports badges, method_tags, and training_regime
+    lb = json.loads((out / "leaderboard.json").read_text())
+    row = next(r for r in lb["entries"] if r["submission_id"] == "alpha-entry")
+    assert "verified-current" in row["badges"] and "zero-ancilla" in row["badges"]
+    assert row["method_tags"] == ["trotter-product"]
+    assert row["training_regime"] == "general"
+
