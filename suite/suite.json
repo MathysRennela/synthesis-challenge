@@ -41,7 +41,8 @@
    "max_gates": 400000,
    "max_dense_ops": 100000,
    "t": 1.0,
-   "description": "H2 STO-3G (R = 0.735 A, Jordan-Wigner, 15 Pauli terms). Non-competitive smoke test: n = 4 is small enough for unstructured unitary synthesis."
+   "description": "H2 STO-3G (R = 0.7414 A, Jordan-Wigner, 15 Pauli terms). Non-competitive smoke test: n = 4 is small enough for unstructured unitary synthesis.",
+   "scenario": "None: a non-competitive smoke test, not ranked. Its time t = 1 is chosen only so the identity circuit clears the non-triviality floor."
   },
   {
    "id": "molecular-evolution.h4-chain-8q-uncontrolled-t0.1-eps1e-3",
@@ -108,9 +109,26 @@
    "max_gates": 400000,
    "max_dense_ops": 4000,
    "t": 0.2,
-   "description": "10-site open Heisenberg XXX chain with transverse field (J = 1, h = 0.5), uncontrolled e^{-iHt}. Spin-system control."
+   "description": "10-site open Heisenberg XXX chain with a uniform Z field (J = 1, h = 0.5), uncontrolled e^{-iHt}. Spin-system control."
   }
  ],
  "dense_op_caps_status": "draft: from a workstation run of calibrate_caps.py; set at freeze on the pinned ubuntu-24.04 runner so a worst-case circuit verifies within 30 s",
- "tasks_manifest_sha256": "34cc713a9227ddf37b0d5e388596c6c9ee2a0010de197638db30b42d1b726730"
+ "tasks_manifest_sha256": "926a1bd4be830a687d79fea1b9f016691522786facd2890a7bff1959d31e6b89",
+ "baselines": [
+  "baseline-h2-4q-commuting-groups",
+  "baseline-h2-4q-term-ordered",
+  "baseline-h4-chain-8q-commuting-groups",
+  "baseline-h4-chain-8q-term-ordered",
+  "baseline-heisenberg-10q-commuting-groups",
+  "baseline-heisenberg-10q-term-ordered",
+  "baseline-hubbard-1x4-8q-ancilla-fanout",
+  "baseline-hubbard-1x4-8q-commuting-groups",
+  "baseline-hubbard-1x4-8q-term-ordered",
+  "baseline-hubbard-2x2-8q-commuting-groups",
+  "baseline-hubbard-2x2-8q-term-ordered",
+  "baseline-lih-8q-ancilla-fanout",
+  "baseline-lih-8q-commuting-groups",
+  "baseline-lih-8q-term-ordered"
+ ],
+ "baselines_status": "the only submission ids that are baselines; a submission's \"baseline\" flag must agree with this list"
 }

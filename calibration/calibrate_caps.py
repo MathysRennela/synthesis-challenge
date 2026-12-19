@@ -76,6 +76,36 @@ def dense_stream(task, n, n_dense):
     return {"submission_id": "cal-dense", "task_id": task["id"], "n_qubits": n, "gates": gates}
 
 
+def max_dense_ops(n_gates, n_qubits):
+    """The most dense ops a circuit of n_gates gates on n_qubits qubits can have.
+
+    A dense op is a maximal run of 1-qubit gates containing an H, closed by a
+    2-qubit gate on its qubit or by the end of the circuit. Each needs an H of
+    its own; each 2-qubit gate closes at most two runs, and the end closes at
+    most one per qubit. With k two-qubit gates the count is at most
+    min(2k + n_qubits, n_gates - k), largest at k = (n_gates - n_qubits) / 3:
+    (2 * n_gates + n_qubits) / 3. "H a; H b; CNOT a b", repeated, attains it.
+    """
+    return min(n_gates, (2 * n_gates + n_qubits) // 3)
+
+
+def gate_cap_without_dense_cap(spare_seconds, per_dense, per_mono, n_qubits):
+    """The largest gate cap that keeps the worst case within spare_seconds with no dense-op cap.
+
+    Charges the worst mix: as many dense ops as max_dense_ops allows, the
+    remaining gates as monomial gates.
+    """
+    lo, hi = 0, int(spare_seconds / per_mono) + 1
+    while lo < hi:  # largest g with cost(g) <= spare
+        g = (lo + hi + 1) // 2
+        d = max_dense_ops(g, n_qubits)
+        if d * per_dense + (g - d) * per_mono <= spare_seconds:
+            lo = g
+        else:
+            hi = g - 1
+    return lo
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--budget", type=float, default=30.0)
@@ -100,7 +130,7 @@ def main():
         per_mono = t_mono / args.monomial_sample
         per_dense = max(t_dense - 2 * args.dense_sample * per_mono, 0.0) / args.dense_sample
         spare = args.budget - t_base
-        gate_cap_alone = int(spare / (0.5 * per_dense + 0.5 * per_mono))
+        gate_cap_alone = gate_cap_without_dense_cap(spare, per_dense, per_mono, n)
         dense_cap = int((spare - task["max_gates"] * per_mono) / per_dense)
         rows.append({
             "task": task["id"], "total_qubits": n,

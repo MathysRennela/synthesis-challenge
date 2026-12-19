@@ -29,8 +29,19 @@ OBJECTIVES = ("t_count", "t_depth", "ancillas")
 
 
 def vector(entry: dict):
+    """(t_count, t_depth, ancillas) as exact integers. Anything else is refused, never coerced."""
     r = entry["resources"]
-    return tuple(int(r[k]) for k in OBJECTIVES)
+    v = tuple(r[k] for k in OBJECTIVES)
+    if not all(isinstance(x, int) and not isinstance(x, bool) and x >= 0 for x in v):
+        raise ValueError(f"resources must be non-negative integers, got {v!r}")
+    return v
+
+
+def exact_bar(bar):
+    """The find bar as an exact Fraction. A float is refused: 0.05 is not exactly 1/20."""
+    if isinstance(bar, float):
+        raise TypeError("the find bar must be exact: pass a string such as \"0.05\" or a Fraction, not a float")
+    return Fraction(bar)
 
 
 def weakly_dominates(a, b) -> bool:
@@ -72,29 +83,34 @@ def _cleared_axes(new, old, bar: Fraction):
 def find_verdict(candidate: dict, find_frontier, bar: Fraction):
     """Judge a candidate against the Find-frontier.
 
-    Returns {"is_find", "witness", "reason", "advances_by"}. `witness` names the
-    first Find-frontier point the candidate clears the bar against, and `reason`
-    gives the first cleared axis against it. `advances_by` lists, in OBJECTIVES
-    order, every axis on which the candidate clears the bar against some
-    Find-frontier point it weakly dominates.
+    Returns {"is_find", "witness", "reason", "advances_by", "witnesses"}.
+    `advances_by` lists, in OBJECTIVES order, every axis on which the candidate
+    clears the bar against some Find-frontier point it weakly dominates;
+    `witnesses` maps each of those axes to the first such point, so every listed
+    axis has its own supporting point. `witness` is the point that clears the
+    most axes (the first one on a tie), and `reason` gives its first cleared axis.
     """
+    bar = exact_bar(bar)
     if not candidate.get("passed"):
         return {"is_find": False, "witness": None, "reason": "not a valid entry", "advances_by": []}
     new = vector(candidate)
-    witness, reason, cleared = None, None, set()
+    witness, reason, best, witnesses = None, None, 0, {}
     for point in find_frontier:
         old = vector(point)
         if not weakly_dominates(new, old):
             continue
         axes = _cleared_axes(new, old, bar)
-        if axes and witness is None:
-            witness, reason = point.get("submission_id", "unknown"), axes[0][1]
-        cleared.update(a for a, _ in axes)
+        pid = point.get("submission_id", "unknown")
+        if len(axes) > best:
+            witness, reason, best = pid, axes[0][1], len(axes)
+        for a, _ in axes:
+            witnesses.setdefault(a, pid)
     if witness is None:
-        return {"is_find": False, "witness": None, "advances_by": [],
+        return {"is_find": False, "witness": None, "advances_by": [], "witnesses": {},
                 "reason": "does not clear the find bar against any Find-frontier point"}
     return {"is_find": True, "witness": witness, "reason": reason,
-            "advances_by": [a for a in OBJECTIVES if a in cleared]}
+            "advances_by": [a for a in OBJECTIVES if a in witnesses],
+            "witnesses": {a: witnesses[a] for a in OBJECTIVES if a in witnesses}}
 
 
 def find_witness(candidate: dict, find_frontier, bar: Fraction):
@@ -129,7 +145,9 @@ def replay(baselines, merged, bar):
     maps submission_id to {"level", "find_witness", "find_reason", "advances_by"} and
     "level" is one of "invalid", "valid", "frontier" or "find". A find keeps
     its level even if later entries beat it; "frontier" is computed on the
-    final state of the board.
+    final state of the board. Only a scored task has finds: an entry whose
+    receipt gives another task_role (the smoke task) is judged for validity
+    and the frontier, never as a find.
     """
     ids = [e.get("submission_id") for e in list(baselines) + list(merged)]
     if any(not isinstance(i, str) for i in ids):
@@ -137,7 +155,7 @@ def replay(baselines, merged, bar):
     dups = sorted({i for i in ids if ids.count(i) > 1})
     if dups:
         raise ValueError(f"duplicate submission_id in replay: {dups}")
-    bar = Fraction(bar)
+    bar = exact_bar(bar)
     accepted = [b for b in baselines if b.get("passed")]
     levels = {}
     for entry in merged:
@@ -145,11 +163,15 @@ def replay(baselines, merged, bar):
         if not entry.get("passed"):
             levels[sid] = {"level": "invalid", "find_witness": None, "find_reason": None, "advances_by": []}
             continue
+        if entry.get("task_role", "scored") != "scored":
+            levels[sid] = {"level": "valid", "find_witness": None, "advances_by": [], "witnesses": {},
+                           "find_reason": f"no finds on a {entry['task_role']} task"}
+            continue
         v = find_verdict(entry, pareto_frontier(accepted), bar)
         if v["is_find"]:
             accepted.append(entry)
         levels[sid] = {"level": "find" if v["is_find"] else "valid", "find_witness": v["witness"],
-                       "find_reason": v["reason"], "advances_by": v["advances_by"]}
+                       "find_reason": v["reason"], "advances_by": v["advances_by"], "witnesses": v["witnesses"]}
 
     listed = [b for b in baselines if b.get("passed")] + [e for e in merged if e.get("passed")]
     on_frontier = {id(e) for e in pareto_frontier(listed)}

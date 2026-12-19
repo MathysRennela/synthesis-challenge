@@ -64,7 +64,7 @@ TASKS_DIR = SUITE_DIR / "tasks"
 CHALLENGE_ID = "ft.block-synthesis"
 CIRCUIT_FILE = "circuit.txt"
 ENVELOPE_FILE = "submission.json"
-CIRCUIT_MAGIC = "synthesis-circuit 1"
+CIRCUIT_MAGIC = "synthesis-circuit 2"
 ALLOWED_1Q = {"H", "S", "Sdg", "X", "Y", "Z", "T", "Tdg"}
 ALLOWED_2Q = {"CNOT", "CZ"}
 ALLOWED_GATES = ALLOWED_1Q | ALLOWED_2Q
@@ -76,9 +76,18 @@ MAX_ENVELOPE_BYTES = 256 * 1024
 # Submission ids are lowercase [a-z0-9-], so an id is also a safe directory name.
 SUBMISSION_ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,127}")
 TASK_ID_RE = re.compile(r"[a-z0-9][a-z0-9.-]{0,199}")
+# A GitHub handle with its "@": 1-39 letters, digits or single hyphens, no leading or trailing hyphen.
+AUTHOR_RE = re.compile(r"@[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}")
 _INDEX = r"(0|[1-9][0-9]{0,2})"
-GATE_1Q_RE = re.compile(r"(H|S|Sdg|X|Y|Z|T|Tdg) " + _INDEX)
+# One letter per single-qubit gate; a lowercase letter is the inverse of its capital.
+GATE_LETTER = {"H": "H", "S": "S", "Sdg": "s", "X": "X", "Y": "Y", "Z": "Z", "T": "T", "Tdg": "t"}
+LETTER_GATE = {v: k for k, v in GATE_LETTER.items()}
+RUN_RE = re.compile(_INDEX + r" ([HSsXYZTt]+)")
 GATE_2Q_RE = re.compile(r"(CNOT|CZ) " + _INDEX + " " + _INDEX)
+# Gates a parse may expand to before any task cap is known: above every task's
+# gate cap, and small enough that a hostile file cannot make the parser build
+# millions of gate objects.
+MAX_PARSED_GATES = 1_000_000
 QUBITS_RE = re.compile(r"qubits " + _INDEX)
 
 INV_S2 = 1.0 / math.sqrt(2.0)
@@ -177,12 +186,26 @@ def parse_strict_json(raw: bytes, what: str = ENVELOPE_FILE, max_bytes: int = MA
 
 
 def parse_circuit_text(raw: bytes):
-    """Parse circuit.txt under its strict grammar.
+    """Parse circuit.txt, accepting only its one canonical spelling.
+
+    The body has two kinds of line. A run line "<q> <letters>" is a maximal run
+    of single-qubit gates on qubit q, one letter per gate in order (H S s X Y Z
+    T t, lowercase for the inverse). A gate line "CNOT c t" or "CZ a b" is a
+    two-qubit gate; CZ, being symmetric, lists the smaller qubit first. Each
+    run sits directly before the next two-qubit gate on its qubit, in that
+    gate's operand order; runs with no later two-qubit gate come last, in
+    ascending qubit order. Two-qubit gates keep their submitted order.
+
+    Single-qubit gates on different qubits commute, and T-depth, the dense-op
+    count and every other resource figure depend only on each qubit's own gate
+    sequence and the order of the two-qubit gates. So the canonical placement
+    loses nothing, and circuits that differ only in how those gates interleave
+    have the same text. A file is accepted only if writing back what was
+    parsed reproduces it byte for byte, so no second spelling can exist.
 
     Returns {"task_id", "n_qubits", "gates"} with gates as [name, q] or
-    [name, q0, q1]. Raises ValueError naming the first offending line. Bounds
-    on qubit indices, the gate cap and the dense-op cap are checked later,
-    against the task.
+    [name, q0, q1]. Raises ValueError naming the first offending line. The
+    gate cap and the dense-op cap are checked later, against the task.
     """
     if len(raw) > MAX_CIRCUIT_BYTES:
         raise ValueError(f"{CIRCUIT_FILE} is {len(raw)} bytes, over the {MAX_CIRCUIT_BYTES}-byte cap")
@@ -192,7 +215,8 @@ def parse_circuit_text(raw: bytes):
         raise ValueError(f"{CIRCUIT_FILE} must use LF line endings")
     if not raw.endswith(b"\n"):
         raise ValueError(f"{CIRCUIT_FILE} must end with a newline")
-    lines = raw[:-1].decode("ascii").split("\n")
+    text = raw.decode("ascii")
+    lines = text[:-1].split("\n")
     if len(lines) < 3:
         raise ValueError(f"{CIRCUIT_FILE} needs the three header lines")
     if lines[0] != CIRCUIT_MAGIC:
@@ -202,23 +226,71 @@ def parse_circuit_text(raw: bytes):
     m = QUBITS_RE.fullmatch(lines[2])
     if not m:
         raise ValueError("line 3: expected 'qubits <count>'")
+    n_qubits = int(m.group(1))
     gates = []
     for i, line in enumerate(lines[3:], start=4):
-        g = GATE_1Q_RE.fullmatch(line)
+        g = RUN_RE.fullmatch(line)
         if g:
-            gates.append([g.group(1), int(g.group(2))])
+            q = int(g.group(1))
+            if q >= n_qubits:
+                raise ValueError(f"line {i}: qubit {q} is not below the qubit count {n_qubits}")
+            if len(gates) + len(g.group(2)) > MAX_PARSED_GATES:
+                raise ValueError(f"line {i}: more than {MAX_PARSED_GATES} gates")
+            gates.extend([LETTER_GATE[c], q] for c in g.group(2))
             continue
         g = GATE_2Q_RE.fullmatch(line)
         if g:
-            gates.append([g.group(1), int(g.group(2)), int(g.group(3))])
+            a, b = int(g.group(2)), int(g.group(3))
+            if a >= n_qubits or b >= n_qubits or a == b:
+                raise ValueError(f"line {i}: invalid two-qubit targets ({a}, {b})")
+            if len(gates) + 1 > MAX_PARSED_GATES:
+                raise ValueError(f"line {i}: more than {MAX_PARSED_GATES} gates")
+            gates.append([g.group(1), a, b])
             continue
-        raise ValueError(f"line {i}: not a gate of the pinned set in canonical spelling: {line[:40]!r}")
-    return {"task_id": lines[1][5:], "n_qubits": int(m.group(1)), "gates": gates}
+        raise ValueError(f"line {i}: neither a run of pinned single-qubit gates nor a two-qubit gate: {line[:40]!r}")
+    canonical = dumps_circuit(lines[1][5:], n_qubits, gates)
+    if canonical != text:
+        want = canonical.split("\n")
+        i = next(k for k, (x, y) in enumerate(zip(lines + [""], want)) if x != y) + 1
+        raise ValueError(f"line {i}: not in canonical form (each run is maximal and sits directly before the next "
+                         "two-qubit gate on its qubit, in operand order, with the rest last by qubit; CZ lists the "
+                         f"smaller qubit first); expected {want[i - 1][:40]!r}")
+    return {"task_id": lines[1][5:], "n_qubits": n_qubits, "gates": gates}
+
+
+def _is_index(x):
+    return isinstance(x, int) and not isinstance(x, bool) and x >= 0
 
 
 def dumps_circuit(task_id: str, n_qubits: int, gates) -> str:
-    """The one valid spelling of a circuit as circuit.txt."""
-    body = "".join(" ".join(str(x) for x in g) + "\n" for g in gates)
+    """The canonical circuit.txt for a gate list. Raises ValueError on a malformed gate.
+
+    The text may order single-qubit gates differently from `gates` (see
+    parse_circuit_text); the unitary and every resource figure are the same.
+    """
+    if not (isinstance(task_id, str) and TASK_ID_RE.fullmatch(task_id)) or not _is_index(n_qubits):
+        raise ValueError("dumps_circuit: malformed task id or qubit count")
+    pending = {}
+    out = []
+    for g in gates:
+        name, qs = g[0], list(g[1:])
+        arity = 1 if name in ALLOWED_1Q else 2 if name in ALLOWED_2Q else 0
+        if len(qs) != arity or not all(_is_index(q) and q < n_qubits for q in qs) or len(set(qs)) != len(qs):
+            raise ValueError(f"dumps_circuit: malformed gate {g!r}")
+        if arity == 1:
+            pending.setdefault(qs[0], []).append(GATE_LETTER[name])
+            continue
+        a, b = qs
+        if name == "CZ" and a > b:
+            a, b = b, a
+        for q in (a, b):
+            if pending.get(q):
+                out.append(f"{q} {''.join(pending.pop(q))}")
+        out.append(f"{name} {a} {b}")
+    for q in sorted(pending):
+        if pending[q]:
+            out.append(f"{q} {''.join(pending[q])}")
+    body = "".join(line + "\n" for line in out)
     return f"{CIRCUIT_MAGIC}\ntask {task_id}\nqubits {n_qubits}\n{body}"
 
 
@@ -535,12 +607,12 @@ def phase_invariant_isometry_error(V_mat: np.ndarray, idx: np.ndarray, U_tgt: np
     #
     # Lower bound, valid for every phase phi: W^dag (V - e^{i phi} W) = M - e^{i phi} I,
     # whose norm is at least its spectral radius max_j |mu_j - e^{i phi}|. That is at
-    # least max_j (1 - |mu_j|) and at least half the diameter of {mu_j} (triangle
+    # least max_j |1 - |mu_j|| and at least half the diameter of {mu_j} (triangle
     # inequality). The leaked component of V is untouched by the phase, so the
     # leakage is a lower bound too.
     mu_all = np.linalg.eigvals(M)
     diam = float(np.max(np.abs(mu_all[:, None] - mu_all[None, :]))) if mu_all.size > 1 else 0.0
-    lower = max(ancilla_leakage, float(np.max(1.0 - np.abs(mu_all))), 0.5 * diam)
+    lower = max(ancilla_leakage, float(np.max(np.abs(1.0 - np.abs(mu_all)))), 0.5 * diam)
 
     # Upper bound: for a near-unitary M the optimal phase is the midpoint of the
     # shortest arc holding M's eigenphases; refine it with a short bounded search,
@@ -628,7 +700,10 @@ def _read_regular(path, cap, what):
         return f"{what} must be a regular file, not a symlink, FIFO or device"
     if st.st_size > cap:
         return f"{what} is {st.st_size} bytes, over the {cap}-byte cap"
-    return pathlib.Path(path).read_bytes()
+    try:
+        return pathlib.Path(path).read_bytes()
+    except OSError as e:
+        return f"{what} cannot be read ({e.strerror or e})"
 
 
 def verify_circuit_bytes(raw: bytes, *, submission_id=None):
@@ -655,12 +730,19 @@ def verify_circuit_file(path, *, submission_id=None):
 def check_envelope(env: dict, sub_id: str, circuit: dict, artifact_sha256: str, suite: dict):
     """Cross-check the fields of submission.json the verdict relies on. Returns a reason or None.
 
-    Full validation against the common envelope schema is a separate CI check.
+    Validation of the whole envelope against the common envelope schema is not
+    built yet; until it is, these are the only envelope fields that are checked.
     """
     if env.get("submission_id") != sub_id:
         return f"submission_id {env.get('submission_id')!r} must equal the directory name {sub_id!r}"
     if env.get("challenge_id") != CHALLENGE_ID:
         return f"challenge_id must be {CHALLENGE_ID!r}"
+    authors = env.get("authors")
+    if (not isinstance(authors, list) or not authors
+            or not all(isinstance(a, str) and AUTHOR_RE.fullmatch(a) for a in authors)):
+        return "authors must be a non-empty list of GitHub handles written with their @, such as \"@octocat\""
+    if (env.get("baseline") is True) != (sub_id in suite.get("baselines", [])):
+        return "baseline must be true exactly for the submission ids listed under baselines in suite.json"
     want_task = f"{circuit['task_id']}@{suite['version']}"
     if env.get("task_ids") != [want_task]:
         return f"task_ids must be [{want_task!r}], the task this circuit names at this suite version"
@@ -677,8 +759,12 @@ def verify_submission_dir(path):
     t0 = time.perf_counter()
     path = pathlib.Path(path)
     try:
-        if not stat.S_ISDIR(os.lstat(path).st_mode):
-            return _rejection("the submission must be a real directory, not a symlink or a file", t0)
+        # The directory and the one holding it (submissions/) must both be real:
+        # a symlink at either level would let one id verify as another.
+        for p in (path, path.absolute().parent):
+            if not stat.S_ISDIR(os.lstat(p).st_mode):
+                return _rejection("the submission must be a real directory, not a symlink or a file, "
+                                  "inside a real directory", t0)
     except FileNotFoundError:
         return _rejection("the submission directory is missing", t0)
     sub_id = path.absolute().name
@@ -701,7 +787,8 @@ def verify_submission_dir(path):
     if reason:
         return _rejection(reason, t0, submission_id=sub_id, artifact_sha256=artifact)
     res = verify_circuit(circuit, submission_id=sub_id, artifact_sha256=artifact)
-    res["baseline"] = env.get("baseline") is True
+    # Baseline status comes from the trusted suite, never from the envelope.
+    res["baseline"] = sub_id in load_suite().get("baselines", [])
     return res
 
 
@@ -746,7 +833,10 @@ def verify_circuit(circuit: dict, *, submission_id=None, task=None, U_tgt=None, 
         U_tgt = target_unitary(task)
     # The fast phase search is accepted only with room for the numerical margin;
     # otherwise the exhaustive search runs, so a near-threshold verdict never
-    # depends on the shortcut.
+    # depends on the shortcut. That holds while the largest possible margin stays
+    # below (1 - 0.999) * epsilon; test_fast_path_room_covers_the_largest_margin
+    # pins it for every task, so moving the margin constants or the caps past it
+    # fails the tests.
     err_info = phase_invariant_isometry_error(V_mat, idx, U_tgt, accept_below=0.999 * task["epsilon"],
                                               reject_above=task["epsilon"])
 

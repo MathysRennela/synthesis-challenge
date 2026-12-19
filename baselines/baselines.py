@@ -13,10 +13,16 @@ Second-order (symmetric) Trotter with Ross-Selinger rotation synthesis
                               controlled gadgets in one layer run in parallel,
                               then uncomputed back to |0>
 
-Each variant is tuned against the pinned verifier: for every Trotter step count
-it finds, by bisection on a fixed grid, the loosest global per-rotation
-precision that still gives eps_op + margin <= eps, and keeps the passing
-(steps, precision) with the lowest T-count. Setting precision from an analytic
+Each variant is tuned against the pinned verifier. For every Trotter step count
+it finds the global per-rotation precision that gives the cheapest circuit with
+eps_op + margin <= eps: a bisection on a fixed grid and a log-space refinement
+find the loosest passing point, and a scan of looser precisions beyond it
+keeps any cheaper point that also passes. Passing is not monotone in the
+precision, because gridsynth's output is discrete, so a looser precision can
+pass where a tighter one just failed. A point counts as passing only with
+headroom: its verified error must be at most MAX_ERROR_OVER_EPSILON (0.98) of
+eps, so floating-point differences across platforms cannot flip it. The tuner
+keeps the passing (steps, precision) with the lowest T-count, then T-depth. Setting precision from an analytic
 bound instead (eps / N per rotation) would leave most of the error budget
 unused, and re-tuning the baseline's own precision would then be a find.
 
@@ -53,7 +59,7 @@ BASELINE_AUTHOR = "@mathysrennela"
 VARIANT_SLUG = {"trotter2-gridsynth": "term-ordered", "trotter2-gridsynth-grouped": "commuting-groups",
                 "trotter2-gridsynth-fanout": "ancilla-fanout"}
 VARIANT_TAG = {"trotter2-gridsynth": "trotter-product", "trotter2-gridsynth-grouped": "commuting-groups",
-               "trotter2-gridsynth-fanout": "trotter-product"}
+               "trotter2-gridsynth-fanout": "commuting-groups"}
 
 INV_1Q = {"H": "H", "X": "X", "Y": "Y", "Z": "Z", "S": "Sdg", "Sdg": "S", "T": "Tdg", "Tdg": "T"}
 
@@ -65,7 +71,14 @@ INV_1Q = {"H": "H", "X": "X", "Y": "Y", "Z": "Z", "S": "Sdg", "Sdg": "S", "T": "
 # alone would leave re-tuning headroom.
 PRECISION_GRID = tuple(10.0 ** (-k / 4.0) for k in range(8, 37))  # 1e-2 .. 1e-9
 REFINE_STEPS = 7
+# Looser precisions tried beyond the refined one, as multiples of it. A point
+# that passes and is cheaper replaces it.
+LOOSER_SCAN = (1.1, 1.2, 1.3, 1.45, 1.6, 1.8, 2.0, 2.4, 3.0)
 MAX_STEPS = 24
+# A tuned baseline must pass with room to spare: its verified error is at most
+# this fraction of epsilon, so the last digits of a platform's floating point
+# cannot move it across the threshold. Recorded in every recipe.
+MAX_ERROR_OVER_EPSILON = 0.98
 VARIANTS = ("trotter2-gridsynth", "trotter2-gridsynth-grouped", "trotter2-gridsynth-fanout")
 
 
@@ -300,11 +313,22 @@ def build_trotter_circuit(task: dict, synth, *, steps: int, precision: float, va
 
     dt = float(task["t"]) / steps
     if grouped:
-        blocks = [layer for g in commuting_groups(non_id) for layer in disjoint_layers(g)]
-        half = [(layer, dt) for layer in blocks]
-        sweep = half + [(layer, dt) for layer in reversed(blocks)]
+        groups = commuting_groups(non_id)
+        layers = [disjoint_layers(g) for g in groups]
+        # Each step sweeps the groups forward then back. The last group's two
+        # halves meet inside a step and the first group's meet across steps;
+        # every term of a group commutes with the rest of it, so two adjacent
+        # halves are exactly that group at twice the angle, as in the
+        # term-ordered branch below.
+        seq = []
         for _ in range(steps):
-            for layer, mult in sweep:
+            for gi in list(range(len(groups))) + list(reversed(range(len(groups)))):
+                if seq and seq[-1][0] == gi:
+                    seq[-1][1] += dt
+                else:
+                    seq.append([gi, dt])
+        for gi, mult in seq:
+            for layer in layers[gi]:
                 for k, (p, c) in enumerate(layer):
                     gates.extend(pauli_gadget(p, c * mult, synth, precision,
                                               ctrl_qubit=ctrl_pool[k % len(ctrl_pool)], **kw))
@@ -336,6 +360,12 @@ def _attempt(task, U_tgt, msha, synth, variant, steps, precision):
     return circ, verify.verify_circuit(circ, task=task, U_tgt=U_tgt, manifest_sha256=msha), stats
 
 
+def _tunes(res, task):
+    """A tuning attempt counts only if it passes with the headroom MAX_ERROR_OVER_EPSILON."""
+    return (res is not None and res["passed"]
+            and res["error"]["achieved_error"] <= MAX_ERROR_OVER_EPSILON * task["epsilon"])
+
+
 def _identity_fraction(task, stats):
     """Fraction of non-identity Hamiltonian terms whose every rotation is the identity."""
     non_id = {p for p, _ in task["terms"] if set(p) != {"I"}}
@@ -343,17 +373,18 @@ def _identity_fraction(task, stats):
 
 
 def tune(task, U_tgt, msha, synth, variant, log=print):
-    """Lowest-T-count passing (steps, loosest precision) for one variant."""
+    """Cheapest passing (steps, precision) for one variant, by T-count then T-depth."""
     best = None
     worse_in_a_row = 0
     for steps in range(1, MAX_STEPS + 1):
         lo, hi, found = 0, len(PRECISION_GRID) - 1, None
-        # Bisection for the loosest passing precision (assumes pass is monotone in
-        # precision on the grid; checked below by confirming the neighbour fails).
+        # Bisection for the loosest passing grid point, then a refinement towards
+        # its failing neighbour. Passing is not monotone in precision, so the scan
+        # after them still looks further out.
         while lo <= hi:
             mid = (lo + hi) // 2
             circ, res, stats = _attempt(task, U_tgt, msha, synth, variant, steps, PRECISION_GRID[mid])
-            if res is not None and res["passed"]:
+            if _tunes(res, task):
                 found = (mid, circ, res, stats)
                 hi = mid - 1
             else:
@@ -368,14 +399,20 @@ def tune(task, U_tgt, msha, synth, variant, log=print):
             for _ in range(REFINE_STEPS):
                 trial = 0.5 * (lo_ok + hi_bad)
                 c2, r2, s2 = _attempt(task, U_tgt, msha, synth, variant, steps, 10.0 ** trial)
-                if r2 is not None and r2["passed"]:
+                if _tunes(r2, task):
                     lo_ok, circ, res, stats, precision = trial, c2, r2, s2, 10.0 ** trial
                 else:
                     hi_bad = trial
+        cost = lambda r: (r["resources"]["t_count"], r["resources"]["t_depth"])  # noqa: E731
+        base_precision = precision
+        for factor in LOOSER_SCAN:
+            c2, r2, s2 = _attempt(task, U_tgt, msha, synth, variant, steps, base_precision * factor)
+            if _tunes(r2, task) and cost(r2) < cost(res):
+                circ, res, stats, precision = c2, r2, s2, base_precision * factor
         t = res["resources"]["t_count"]
         log(f"    steps={steps:2d}: precision={precision:.3e} T={t} "
             f"eps_op/eps={res['error']['achieved_error'] / task['epsilon']:.3f}")
-        if best is None or t < best[1]["resources"]["t_count"]:
+        if best is None or cost(res) < cost(best[1]):
             best = (circ, res, steps, precision, stats)
             worse_in_a_row = 0
         else:
@@ -410,9 +447,12 @@ def envelope(task, suite, sid, variant, circuit_text, params, *, source_reposito
         "baseline": True,
         "method": {"name": "second-order Trotter + gridsynth (Ross-Selinger)", "tags": [VARIANT_TAG[variant]]},
         "recipe": {"script": "baselines/baselines.py", "variant": variant, "steps": params["steps"],
-                   "rotation_precision": params["rotation_precision"], "pygridsynth": params["pygridsynth"]},
+                   "rotation_precision": params["rotation_precision"], "pygridsynth": params["pygridsynth"],
+                   "max_error_over_epsilon": MAX_ERROR_OVER_EPSILON},
+        # Machine-dependent figures such as tuning time stay out, so a retune
+        # reproduces the envelope byte for byte.
         "self_reported": {k: params[k] for k in ("rotations", "identity_rotations", "identity_term_fraction",
-                                                 "achieved_over_epsilon", "tuning_seconds") if k in params},
+                                                 "achieved_over_epsilon") if k in params},
         "artifact": {"kind": "synthesis-circuit", "path": verify.CIRCUIT_FILE,
                      "sha256": verify.sha256_bytes(circuit_text.encode("ascii"))},
         "provenance": {"source_repository": source_repository, "source_revision": source_revision},
@@ -474,8 +514,13 @@ def baseline_dirs():
             yield d
 
 
-def rebuild(ids=None):
-    """Rebuild each baseline circuit from its recorded recipe and compare it byte for byte."""
+def rebuild(ids=None, write=False):
+    """Rebuild each baseline circuit from its recorded recipe and compare it byte for byte.
+
+    With write=True, rewrite circuit.txt and the envelope's artifact.sha256
+    instead of comparing: for a change of the circuit format, where the
+    circuit is the same and only its text changes.
+    """
     synth = GridSynth()
     bad = []
     for d in baseline_dirs():
@@ -483,10 +528,25 @@ def rebuild(ids=None):
             continue
         env = json.loads((d / verify.ENVELOPE_FILE).read_text())
         rec = env["recipe"]
-        task, _ = verify.load_task(env["task_ids"][0].split("@")[0])
+        suite_version = verify.load_suite()["version"]
+        task_id, _, task_version = env["task_ids"][0].partition("@")
+        # A rebuild only means something in the environment and suite the recipe names.
+        for what, recorded, current in (("pygridsynth", rec.get("pygridsynth"), version("pygridsynth")),
+                                        ("challenge_version", env.get("challenge_version"), suite_version),
+                                        ("task version", task_version, suite_version)):
+            if recorded != current:
+                raise SystemExit(f"{d.name}: recorded {what} {recorded!r} does not match {current!r}; "
+                                 "a rebuild here would not test the recipe")
+        task, _ = verify.load_task(task_id)
         circ = build_trotter_circuit(task, synth, steps=rec["steps"], precision=rec["rotation_precision"],
                                      variant=rec["variant"])
         text = verify.dumps_circuit(task["id"], circ["n_qubits"], circ["gates"])
+        if write:
+            (d / verify.CIRCUIT_FILE).write_text(text)
+            env["artifact"]["sha256"] = verify.sha256_bytes(text.encode("ascii"))
+            (d / verify.ENVELOPE_FILE).write_text(json.dumps(env, indent=1, ensure_ascii=False) + "\n")
+            print(f"{d.name}: rewritten", flush=True)
+            continue
         same = text.encode("ascii") == (d / verify.CIRCUIT_FILE).read_bytes()
         print(f"{d.name}: {'reproduced' if same else 'DIFFERS'}", flush=True)
         if not same:
@@ -503,9 +563,11 @@ def main():
                     help="commit of this repository the tuning ran at, recorded in each submission.json")
     ap.add_argument("--rebuild", nargs="*", metavar="SUBMISSION_ID",
                     help="rebuild baselines from their recipes and compare; default all")
+    ap.add_argument("--write", action="store_true",
+                    help="with --rebuild: rewrite circuit.txt and its hash instead of comparing (format changes)")
     args = ap.parse_args()
     if args.rebuild is not None:
-        rebuild(args.rebuild)
+        rebuild(args.rebuild, write=args.write)
     else:
         run(args.task, args.variant, args.source_revision)
 
