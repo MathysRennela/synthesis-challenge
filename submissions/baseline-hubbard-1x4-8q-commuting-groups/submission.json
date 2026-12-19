@@ -22,22 +22,22 @@
   "variant": "trotter2-gridsynth-grouped",
   "steps": 8,
   "rotation_precision": 7.635060803383345e-06,
-  "pygridsynth": "2.0.0"
+  "pygridsynth": "2.0.0",
+  "max_error_over_epsilon": 0.98
  },
  "self_reported": {
-  "rotations": 769,
+  "rotations": 537,
   "identity_rotations": 0,
   "identity_term_fraction": 0.0,
-  "achieved_over_epsilon": 0.863000505904944,
-  "tuning_seconds": 165.7
+  "achieved_over_epsilon": 0.9079210762641439
  },
  "artifact": {
   "kind": "synthesis-circuit",
   "path": "circuit.txt",
-  "sha256": "8f5d6d1c47d6e9c62d673ad7a383539ea201de80ced4a133f11d6854a0ab7e1e"
+  "sha256": "e8b619aad72728898241e47d4826ec8311e33712352216420cb35cbb100654aa"
  },
  "provenance": {
   "source_repository": "https://github.com/unitaryfoundation/synthesis-challenge",
-  "source_revision": "d559e94785505c4b2bdeab67f3009463f24f24c9"
+  "source_revision": "f3ff01b6eebecaafb791df02eb5a2b90ff9a59e1"
  }
 }
