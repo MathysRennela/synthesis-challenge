@@ -10,12 +10,14 @@ Two tracks group the tasks. Tracks are never ranked or summed; each task has its
 
 | Track | Task | Target qubits | Ancilla cap | t | Role |
 | --- | --- | ---: | ---: | ---: | --- |
-| `molecular-evolution` | H₂ STO-3G, Jordan–Wigner | 4 | 2 | 1 | smoke test, not ranked |
-| `molecular-evolution` | linear H₄ chain, STO-3G | 8 | 4 | 0.1 | scored |
-| `molecular-evolution` | LiH (2e, 4o), controlled | 8 + 1 | 3 | 0.1 | scored |
-| `lattice-evolution` | Fermi–Hubbard 2×2 plaquette | 8 | 4 | 0.25 | scored |
-| `lattice-evolution` | Fermi–Hubbard 1×4 chain, controlled | 8 + 1 | 3 | 0.25 | scored |
-| `lattice-evolution` | Heisenberg XXX chain with a uniform Z field | 10 | 0 | 0.2 | scored |
+| `molecular-evolution` | H₂ STO-3G, Jordan–Wigner | 4 | 2 | 1.5 | smoke test, not ranked |
+| `molecular-evolution` | linear H₄ chain, STO-3G | 8 | 4 | 0.62 | scored |
+| `molecular-evolution` | LiH (2e, 4o), controlled | 8 + 1 | 3 | 0.63 | scored |
+| `lattice-evolution` | Fermi–Hubbard 2×2 (a 4-site ring) | 8 | 4 | 0.26 | scored |
+| `lattice-evolution` | Fermi–Hubbard 1×4 chain, controlled | 8 + 1 | 3 | 0.28 | scored |
+| `lattice-evolution` | Heisenberg chain with a disordered Z field | 10 | 0 | 0.11 | scored |
+
+Each time is t = π / (λ_max − λ_min) of the task's Hamiltonian, rounded to two significant figures, so its eigenphases span half the unit circle. With ε = 10⁻³, ε/t is about 1.6 mHa on both molecular tasks, which is chemical accuracy, and every task needs several Trotter steps.
 
 The task files are under [`suite/tasks/`](suite/tasks/), pinned by SHA-256 in `suite/tasks/MANIFEST.json`.
 

@@ -14,6 +14,7 @@ import build_suite
 import frontier
 import hostile
 import verify
+from hamiltonian import hamiltonian_matrix
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SUITE_DIR = ROOT / "suite"
@@ -949,3 +950,75 @@ def test_every_significant_record_is_board_advancing():
         for sid, lv in levels.items():
             if lv["level"] == "significant_record":
                 assert lv["board_advancing"], (trial, sid)
+
+
+# --- spectral times, sectors and the stronger baselines ---
+
+def test_every_task_time_follows_the_spectral_rule():
+    import build_suite
+    for t in SUITE["tasks"]:
+        task, _ = verify.load_task(t["id"])
+        H = hamiltonian_matrix(task["system_qubits"], [(p, c) for p, c in task["terms"]])
+        ev = np.linalg.eigvalsh(H)
+        assert task["t"] == build_suite.spectral_rule_time(ev) == float(f"{np.pi / (ev[-1] - ev[0]):.2g}")
+        assert 2.9 < task["spectral_spread_t"] < 3.4  # the eigenphases span about half the circle
+
+
+def test_ground_state_energies_are_in_the_physical_sector():
+    want = {"hubbard_2x2_jw": -2.8284271247, "hubbard_1x4_jw": -2.8759428, "h2_sto3g_jw": -1.1372701747}
+    for t in SUITE["tasks"]:
+        task, _ = verify.load_task(t["id"])
+        if task["model"] in want:
+            assert task["ground_state_energy"] == pytest.approx(want[task["model"]], abs=1e-6)
+            assert task["ground_state_sector"] == ("2 electrons, Sz = 0" if task["model"] == "h2_sto3g_jw"
+                                                   else "4 electrons, Sz = 0")
+
+
+def test_conserved_single_qubit_terms_are_found_only_where_they_commute():
+    found = {t["id"]: bool(baselines.conserved_single_qubit_terms(verify.load_task(t["id"])[0]))
+             for t in SUITE["tasks"]}
+    hubbard = {i for i in found if "hubbard" in i}
+    assert hubbard and all(found[i] for i in hubbard)          # the number operator commutes
+    assert not any(found[i] for i in found if "heisenberg" in i)  # a disordered field does not
+
+
+def test_heisenberg_field_does_not_commute_with_the_exchange():
+    task, _ = verify.load_task(next(t["id"] for t in SUITE["tasks"] if "heisenberg" in t["id"]))
+    n = task["system_qubits"]
+    field = [(p, c) for p, c in task["terms"] if sum(ch != "I" for ch in p) == 1]
+    rest = [(p, c) for p, c in task["terms"] if sum(ch != "I" for ch in p) == 2]
+    F, R = hamiltonian_matrix(n, field), hamiltonian_matrix(n, rest)
+    assert np.linalg.norm(F @ R - R @ F, ord=2) > 1.0
+
+
+def test_multirate_threshold_belongs_to_the_multirate_variant_only(synth):
+    task, _ = verify.load_task(SMOKE)
+    with pytest.raises(ValueError):
+        baselines.build_trotter_circuit(task, synth, steps=2, precision=1e-3, variant="trotter2-gridsynth-grouped",
+                                        small_term_threshold=0.1)
+    with pytest.raises(ValueError):
+        baselines.build_trotter_circuit(task, synth, steps=2, precision=1e-3, variant="trotter2-gridsynth-multirate")
+
+
+def test_parity_and_fanout_variants_apply_to_the_right_tasks():
+    for t in SUITE["tasks"]:
+        task, _ = verify.load_task(t["id"])
+        assert baselines.applies_to("trotter2-gridsynth-fanout", task) == (task["controlled"] and task["max_ancillas"] > 0)
+        assert baselines.applies_to("trotter2-gridsynth-parity", task) == (not task["controlled"] and task["max_ancillas"] > 1)
+
+
+def test_parity_chunks_are_qubitwise_commuting_and_bounded():
+    terms = [("ZZII", 1.0), ("IZZI", 1.0), ("ZIIZ", 1.0), ("XXII", 1.0), ("IIZZ", 1.0)]
+    chunks = baselines.parity_chunks(terms, 2)
+    assert all(len(c) <= 2 for c in chunks) and sum(len(c) for c in chunks) == len(terms)
+    for c in chunks:
+        for a in c:
+            for b in c:
+                assert baselines._qubitwise_commute(a[0], b[0])
+
+
+def test_parity_variant_is_exact_on_the_smoke_task(synth):
+    task, msha = verify.load_task(SMOKE)
+    circ = baselines.build_trotter_circuit(task, synth, steps=12, precision=1e-5, variant="trotter2-gridsynth-parity")
+    res = verify.verify_circuit(circ, task=task, manifest_sha256=msha)
+    assert res["passed"] and res["resources"]["ancillas"] == task["max_ancillas"]
