@@ -1,0 +1,44 @@
+{
+ "schema_version": "0.1.0",
+ "challenge_id": "ft.block-synthesis",
+ "challenge_version": "0.1.0-draft",
+ "track_id": "lattice-evolution",
+ "task_ids": [
+  "lattice-evolution.hubbard-1x4-8q-controlled-t0.28-eps1e-3@0.1.0-draft"
+ ],
+ "submission_id": "baseline-hubbard-1x4-8q-ancilla-fanout",
+ "authors": [
+  "@mathysrennela"
+ ],
+ "baseline": true,
+ "method": {
+  "name": "second-order Trotter + gridsynth (Ross-Selinger)",
+  "tags": [
+   "commuting-groups"
+  ]
+ },
+ "recipe": {
+  "script": "baselines/baselines.py",
+  "variant": "trotter2-gridsynth-fanout",
+  "steps": 9,
+  "rotation_precision": 9.910458562488608e-06,
+  "conserved_terms_once": true,
+  "pygridsynth": "2.0.0",
+  "max_error_over_epsilon": 0.98
+ },
+ "self_reported": {
+  "rotations": 457,
+  "identity_rotations": 0,
+  "identity_term_fraction": 0.0,
+  "achieved_over_epsilon": 0.9537990179044887
+ },
+ "artifact": {
+  "kind": "synthesis-circuit",
+  "path": "circuit.txt",
+  "sha256": "795f9dfdc9a14e8bdff11d3e48a741fdf7e64a19e21646af04058b6690a10963"
+ },
+ "provenance": {
+  "source_repository": "https://github.com/unitaryfoundation/synthesis-challenge",
+  "source_revision": "607f8ee20dd126618ee7000804f7a6547469f77c"
+ }
+}

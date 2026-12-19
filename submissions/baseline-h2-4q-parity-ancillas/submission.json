@@ -1,0 +1,44 @@
+{
+ "schema_version": "0.1.0",
+ "challenge_id": "ft.block-synthesis",
+ "challenge_version": "0.1.0-draft",
+ "track_id": "molecular-evolution",
+ "task_ids": [
+  "molecular-evolution.h2-4q-uncontrolled-t1.5-eps1e-3@0.1.0-draft"
+ ],
+ "submission_id": "baseline-h2-4q-parity-ancillas",
+ "authors": [
+  "@mathysrennela"
+ ],
+ "baseline": true,
+ "method": {
+  "name": "second-order Trotter + gridsynth (Ross-Selinger)",
+  "tags": [
+   "commuting-groups"
+  ]
+ },
+ "recipe": {
+  "script": "baselines/baselines.py",
+  "variant": "trotter2-gridsynth-parity",
+  "steps": 8,
+  "rotation_precision": 4.4308227303632964e-05,
+  "conserved_terms_once": false,
+  "pygridsynth": "2.0.0",
+  "max_error_over_epsilon": 0.98
+ },
+ "self_reported": {
+  "rotations": 122,
+  "identity_rotations": 0,
+  "identity_term_fraction": 0.0,
+  "achieved_over_epsilon": 0.9528245562678184
+ },
+ "artifact": {
+  "kind": "synthesis-circuit",
+  "path": "circuit.txt",
+  "sha256": "240c8615b77132ec1a043e291509c57104b36142356ac8d1172a04b916052295"
+ },
+ "provenance": {
+  "source_repository": "https://github.com/unitaryfoundation/synthesis-challenge",
+  "source_revision": "607f8ee20dd126618ee7000804f7a6547469f77c"
+ }
+}
