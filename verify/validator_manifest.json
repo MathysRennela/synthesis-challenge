@@ -1,0 +1,25 @@
+{
+  "_comment": "Pinned SHA-256 of every trusted file: the verifier, the repository checks, the workflows, the suite pins and the environment. CI (check_validator_integrity.py) fails if any of these files drifts from this pin. Re-pin deliberately with `python verify/check_validator_integrity.py --update` and get the diff reviewed.",
+  "files": {
+    ".github/CODEOWNERS": "4cd4ab86b8c1af03d1ebd0468425676a91999d6bdbd68e50f7c8885cb9fb0006",
+    "pyproject.toml": "9ab4233648fb565e269be801fc5c6f5c545d3982aa7b2a7c129fbed5f72d4df4",
+    "uv.lock": "934563cb0e393eebdea08d108f2b4e85d4bac6c1db7020b297738d36999b5c5a",
+    "suite/suite.json": "f63f8fce4b965d01481f5ae2eadb2eb22f0998b7f581133668d1a6ecb2dace5e",
+    "suite/tasks/MANIFEST.json": "34cc713a9227ddf37b0d5e388596c6c9ee2a0010de197638db30b42d1b726730",
+    ".github/workflows/pr-checks.yml": "e5d6ebb12ab418cc0e1596043371ee3413029106992e3d61a88f95322dba2113",
+    "verify/attribution.py": "1ad1bcee6cb0a980a1bbb95511bcfe89388ba38e17d73ab0ad66ac9848be1efc",
+    "verify/check_added_blobs.py": "73a7bbd74245be23c2745feaa7d1bdc7c14ef06831c8b2f316814ca1a351093d",
+    "verify/check_authorship.py": "e0c088f7c872164f2e7d417957bf3b88490b3fa59583caf3ff7438f576e4ebf2",
+    "verify/check_pr_duplicates.py": "9ecf470a8b9bb6780f0e64e8d9ac567cdb4f6de32bf33fbb6e727b76dd2a576e",
+    "verify/check_prose.py": "ab310b63ef879bf077b33b21e08926abbb9d032b0d7ba97087b24fffe1f6cc01",
+    "verify/check_size_budget.py": "915c32b1ac0896d3cd1d20ed41df7c7d87ebd71a70548851dc5e3735dfee97c4",
+    "verify/check_submission_scope.py": "bb7f79be865e4cb40454bfbe04b4072dffd44a92d856f2ed129ab8c56b662f87",
+    "verify/check_submissions_format.py": "50ec09701639d0db7c39e5000cdc83deef71da363e6141eae0408b69b0273c62",
+    "verify/check_validator_integrity.py": "9cbece8defcf6123c766b4ba84c5d3a66e145205bed239642ff95c420fa58163",
+    "verify/frontier.py": "dd9ec5b90e2f2e306c82ed72e16db17f6e5b7dbffb6ca598e31b176fa4c3b725",
+    "verify/hamiltonian.py": "7d3ec532cd97822ceb8968002edb61a74b84c23c39a6cbbe51548384a8654525",
+    "verify/run_pr_checks.py": "a4b78bd2b46b877044453a24f7b9ea273b91c4a39d655fa57a608f99194a4816",
+    "verify/verify.py": "e11396468d5237eb50942cc27d9ee546a4415ca9b8bda4b95cd1e535c45ec18d",
+    "verify/verify_changed.py": "2ece8180f9f08f999b3982b69892f65d660202cc1a85dc85ee49612703274880"
+  }
+}

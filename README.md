@@ -53,6 +53,20 @@ uv run --frozen python verify/verify.py submissions/baseline-h2-4q-term-ordered/
 uv run --frozen pytest -q
 ```
 
+## Pull requests
+
+A submission pull request adds exactly one new `submissions/<id>/` directory and touches nothing else; an entry is never edited or deleted after merge, and a correction is a new submission. Its author must be listed in `authors`. CI checks out the base branch as a trusted tree and runs every check from there against the pull request:
+
+- scope: one new submission, and never submission data together with trusted code;
+- authorship: GitHub handles only, the PR author listed, no model or tool named as an author (declare AI help in `provenance.agent_model`), and baselines only from maintainers;
+- duplicates: no circuit byte-identical to one on `main` or in another open pull request;
+- size and content: plain text only, under the per-file caps;
+- format: `submission.json` in its canonical formatting;
+- prose: the PR body cites only paths a reader can open;
+- validator integrity: every trusted file matches `verify/validator_manifest.json`.
+
+It then verifies each added submission with the base branch's verifier and suite. Changes to the trusted paths (`verify/`, `suite/`, `.github/`, `pyproject.toml`, `uv.lock`) need a code owner's review and a re-pin of the manifest (`python3 verify/check_validator_integrity.py --update`).
+
 ## Layout
 
 | Path | Holds |
