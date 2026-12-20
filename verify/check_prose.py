@@ -119,6 +119,7 @@ TOPDIRS = (
     "schemas/",
     "cli/",
     "site/",
+    "starter/",
     "scripts/",
     ".agents/",
     ".githooks/",
@@ -173,9 +174,9 @@ NOTE_ID = re.compile(r"^notes/([a-z0-9-]+)\.md$")
 # Fieldnotes the site does not render as notes: they describe the directory.
 FIELDNOTE_INDEXES = {"fieldnotes/README.md", "fieldnotes/TEMPLATE.md"}
 
-# The note template is scaffolding by definition: it carries the placeholders
-# and the instruction comment that every real note must not.
-EXEMPT = {"notes/TEMPLATE.md"}
+# The templates are scaffolding by definition: they carry the placeholders
+# and instruction comments that every real note must not.
+EXEMPT = {"notes/TEMPLATE.md", "fieldnotes/TEMPLATE.md"}
 
 # Index files in notes/ describe the directory, not an entry.
 NOTE_INDEXES = {"notes/README.md", "notes/TEMPLATE.md"}
@@ -455,7 +456,7 @@ def touched_fieldnotes(base, root):
     except Exception as e:
         print(f"could not diff vs {base}: {e}; failing closed")
         return None
-    return mb, [f for f in out.split("\0") if f.endswith(".md")]
+    return mb, [f for f in out.split("\0") if f.endswith(".md") and f not in FIELDNOTE_INDEXES]
 
 
 ABSENT = object()  # _blob_at: the path is not in that tree

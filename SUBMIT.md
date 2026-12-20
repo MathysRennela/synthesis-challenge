@@ -92,13 +92,22 @@ uv run --frozen python verify/verify.py submissions/<id>/
 
 The receipt states whether the circuit passes, its resources (T-count, T-depth, ancillas and more) and its error.
 
-Then commit `submissions/<id>/` on a branch and run every pull-request check locally, against `origin/main`, as the GitHub login that will open the pull request (the duplicate check needs `gh` signed in; `preflight` diffs committed changes against `origin/main` and refuses uncommitted files under `submissions/`):
+Then commit `submissions/<id>/` on a branch and run every pull-request check locally as the GitHub login that will open the pull request (the duplicate check needs `gh` signed in; `preflight` diffs committed changes against the upstream base and refuses uncommitted files under `submissions/`):
 
 ```sh
 git add submissions/<id>/
 git commit -m "Submit <id>"
 make preflight AUTHOR=<your-github-login>
 ```
+
+If you cloned from a fork (`origin` points to your fork), add this repository as `upstream` once so `make preflight`, `cli/synth.py format`, and the pre-push hook automatically fetch and diff against `upstream/main` instead of a stale fork `main`:
+
+```sh
+git remote add upstream https://github.com/unitaryfoundation/synthesis-challenge.git
+make preflight AUTHOR=<your-github-login>
+```
+
+Pass `BASE=<ref>` (or `--base <ref>` on `cli/synth.py preflight` / `format`) to override the detected base ref.
 
 ## 5. Open the pull request
 

@@ -385,3 +385,88 @@ def test_pre_commit_grammar_agrees_with_the_verifier_on_baselines_and_mutations(
             except ValueError:
                 ok = False
             assert (check_pre_commit.check_circuit_bytes(m) is None) == ok, (sid, m[:60])
+
+
+def test_default_upstream_remote_and_base_ref_layouts(tmp_path):
+    # Direct clone: origin points to the challenge repo (HTTPS or SSH).
+    direct = tmp_path / "direct"
+    direct.mkdir()
+    git_d = _git_in(direct)
+    git_d("init", "-q", "-b", "main")
+    git_d("remote", "add", "origin", "https://github.com/unitaryfoundation/synthesis-challenge.git")
+    assert synth.default_upstream_remote(direct) == "origin"
+    assert synth.default_base_ref(direct) == "origin/main"
+
+    # Fork clone: origin points to contributor fork, upstream points to challenge repo.
+    fork = tmp_path / "fork"
+    fork.mkdir()
+    git_f = _git_in(fork)
+    git_f("init", "-q", "-b", "main")
+    git_f("remote", "add", "origin", "git@github.com:alice/synthesis-challenge.git")
+    assert synth.default_upstream_remote(fork) == "origin"  # fallback when no upstream remote exists
+    git_f("remote", "add", "upstream", "git@github.com:unitaryfoundation/synthesis-challenge.git")
+    assert synth.default_upstream_remote(fork) == "upstream"
+    assert synth.default_base_ref(fork) == "upstream/main"
+
+    # Custom remote name pointing to the challenge repo.
+    custom = tmp_path / "custom"
+    custom.mkdir()
+    git_c = _git_in(custom)
+    git_c("init", "-q", "-b", "main")
+    git_c("remote", "add", "origin", "https://github.com/alice/synthesis-challenge")
+    git_c("remote", "add", "uf", "https://github.com/unitaryfoundation/synthesis-challenge")
+    assert synth.default_upstream_remote(custom) == "uf"
+    assert synth.default_base_ref(custom) == "uf/main"
+
+
+def test_format_and_preflight_use_detected_base_and_honor_override(tmp_path, monkeypatch):
+    git = _git_in(tmp_path)
+    git("init", "-q", "-b", "main")
+    git("remote", "add", "origin", "https://github.com/alice/synthesis-challenge.git")
+    git("remote", "add", "upstream", "https://github.com/unitaryfoundation/synthesis-challenge.git")
+    monkeypatch.setattr(synth, "ROOT", tmp_path)
+
+    seen_cmds = []
+
+    class _FakeProc:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def fake_run(cmd, *a, **kw):
+        if cmd[:2] == ["git", "-C"]:
+            return orig_run(cmd, *a, **kw)
+        seen_cmds.append(cmd)
+        return _FakeProc()
+
+    orig_run = subprocess.run
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    assert synth.main(["format"]) == 0
+    assert "--base" in seen_cmds[-1] and seen_cmds[-1][seen_cmds[-1].index("--base") + 1] == "upstream/main"
+
+    assert synth.main(["format", "--base", "custom/main"]) == 0
+    assert seen_cmds[-1][seen_cmds[-1].index("--base") + 1] == "custom/main"
+
+    seen_cmds.clear()
+    assert synth.main(["preflight", "--offline"]) == 0
+    assert seen_cmds and all(cmd[cmd.index("--base") + 1] == "upstream/main" for cmd in seen_cmds if "--base" in cmd)
+
+    seen_cmds.clear()
+    assert synth.main(["preflight", "--offline", "--base", "origin/main"]) == 0
+    assert seen_cmds and all(cmd[cmd.index("--base") + 1] == "origin/main" for cmd in seen_cmds if "--base" in cmd)
+
+
+def test_starter_example_trotter_supports_controlled_tasks(tmp_path):
+    out_gates = tmp_path / "hubbard_ctrl_gates.json"
+    proc = subprocess.run(
+        [sys.executable, str(ROOT / "starter" / "example_trotter.py"),
+         "--task", "lattice-evolution.hubbard-1x4-8q-controlled-t0.28-eps1e-3",
+         "--steps", "8", "--precision", "1e-6", "--out", str(out_gates)],
+        cwd=ROOT, capture_output=True, text=True,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "Passed:    yes" in proc.stdout and "Frontier:" in proc.stdout
+    gates = json.loads(out_gates.read_text())
+    assert len(gates) > 0 and any(0 in g[1:] for g in gates)
+

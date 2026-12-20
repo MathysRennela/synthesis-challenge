@@ -38,6 +38,47 @@ import verify  # noqa: E402
 REPO = "unitaryfoundation/synthesis-challenge"
 
 
+def _remote_matches_repo(url: str, repo: str) -> bool:
+    """True when a git remote URL points at GitHub repository `owner/name`."""
+    low = url.strip().lower()
+    if low.endswith(".git"):
+        low = low[:-4]
+    target = repo.lower()
+    return low.endswith(f"github.com/{target}") or low.endswith(f"github.com:{target}")
+
+
+def default_upstream_remote(root=ROOT, repo=REPO) -> str:
+    """Detect the git remote pointing to `repo`, falling back to `origin`.
+
+    Prefers `origin` when it points to `repo`, then `upstream`, then any other
+    remote matching `repo` in sorted order, and falls back to `origin`.
+    """
+    proc = subprocess.run(
+        ["git", "-C", str(root), "remote", "-v"],
+        capture_output=True, text=True, check=False,
+    )
+    if proc.returncode != 0:
+        return "origin"
+    remotes = {}
+    for line in proc.stdout.splitlines():
+        parts = line.split()
+        if len(parts) >= 3 and parts[2] == "(fetch)":
+            remotes[parts[0]] = parts[1]
+    if not remotes:
+        return "origin"
+    if _remote_matches_repo(remotes.get("origin", ""), repo):
+        return "origin"
+    for name in ("upstream", *sorted(remotes)):
+        if name in remotes and _remote_matches_repo(remotes[name], repo):
+            return name
+    return "origin"
+
+
+def default_base_ref(root=ROOT, repo=REPO, branch: str = "main") -> str:
+    """Default git base ref (`<upstream-remote>/main`) for format and preflight."""
+    return f"{default_upstream_remote(root, repo)}/{branch}"
+
+
 LOCAL_NOTE = ("local checkout only: entries are checked structurally (caps, envelope) but their error "
               "is not re-simulated; the board built from origin/main is authoritative")
 
@@ -407,8 +448,9 @@ def cmd_verify(args):
 
 
 def cmd_format(args):
+    base = args.base or default_base_ref(ROOT)
     return subprocess.run([sys.executable, str(ROOT / "verify" / "check_submissions_format.py"), "--root", str(ROOT),
-                           "--base", args.base, "--fix"]).returncode
+                           "--base", base, "--fix"]).returncode
 
 
 def _uncommitted_submissions(root):
@@ -430,16 +472,17 @@ def cmd_preflight(args):
             print(f"  {line}")
         print("preflight diffs committed changes against --base; commit your submission on a branch first.")
         return 1
+    base = args.base or default_base_ref(ROOT)
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as body:
         body.write(args.body or "Local preflight.\n")
     try:
         code = 0
         if not args.offline:
-            code = run_pr_checks.main(["--root", str(ROOT), "--base", args.base, "--author", args.author.lstrip("@"),
+            code = run_pr_checks.main(["--root", str(ROOT), "--base", base, "--author", args.author.lstrip("@"),
                                        "--pr-number", "0", "--repo", REPO, "--body-file", body.name])
         else:
             for name, script, extra in run_pr_checks.plan(argparse.Namespace(
-                    root=str(ROOT), base=args.base, author=args.author.lstrip("@") or "unknown", pr_number=0,
+                    root=str(ROOT), base=base, author=args.author.lstrip("@") or "unknown", pr_number=0,
                     repo=REPO, body_file=body.name)):
                 if name in ("duplicates", "authorship", "prose"):  # these need GitHub or the PR itself
                     continue
@@ -453,7 +496,7 @@ def cmd_preflight(args):
         pathlib.Path(body.name).unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(prefix="synth-receipts-") as out:
         code |= subprocess.run([sys.executable, str(ROOT / "verify" / "verify_changed.py"), "--root", str(ROOT),
-                                "--base", args.base, "--out-dir", out]).returncode
+                                "--base", base, "--out-dir", out]).returncode
     return code
 
 
@@ -508,12 +551,14 @@ def main(argv=None):
     p.set_defaults(fn=cmd_verify)
 
     p = sub.add_parser("format", help="rewrite changed submission.json files in canonical form")
-    p.add_argument("--base", default="origin/main")
+    p.add_argument("--base", default=None,
+                   help="git base ref to diff against (default: detected upstream remote's main, or origin/main)")
     p.set_defaults(fn=cmd_format)
 
     p = sub.add_parser("preflight", help="run the pull-request checks and the verifier locally")
     p.add_argument("--author", default="", help="GitHub login that will open the pull request")
-    p.add_argument("--base", default="origin/main")
+    p.add_argument("--base", default=None,
+                   help="git base ref to diff against (default: detected upstream remote's main, or origin/main)")
     p.add_argument("--body", help="the pull-request description, for the prose check")
     p.add_argument("--offline", action="store_true", help="skip the checks that need GitHub or the PR")
     p.set_defaults(fn=cmd_preflight)

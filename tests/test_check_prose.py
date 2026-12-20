@@ -537,3 +537,34 @@ def test_a_github_merge_line_names_a_branch_not_a_repository():
     # A repository named anywhere else in the message is still caught.
     named = cleaned + f"\nSee {org}/some-private-repo for details."
     assert C.unlisted_repositories(C.GITHUB_MERGE_LINE.sub(r"\1<owner>/\2", named))
+
+
+def test_starter_dir_is_repo_relative_even_with_external_source(tree):
+    (tree / "starter").mkdir()
+    (tree / "starter" / "example_trotter.py").write_text("")
+    assert problems_for("see `starter/example_trotter.py` and https://example.com", tree) == []
+    assert problems_for("see `starter/missing.py` and https://example.com", tree) == [
+        "path does not exist in this tree"
+    ]
+
+
+def test_fieldnote_index_files_pass_pr_author_and_all_checks(tmp_path):
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "symbolic-ref", "HEAD", "refs/heads/main")
+    (tmp_path / "README.md").write_text("x\n")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-q", "-m", "base")
+    git(tmp_path, "checkout", "-q", "-b", "docs")
+    (tmp_path / "fieldnotes").mkdir()
+    (tmp_path / "fieldnotes" / "README.md").write_text("# Fieldnotes\n\nDated notes.\n")
+    (tmp_path / "fieldnotes" / "TEMPLATE.md").write_text(
+        '---\ntitle: "Example"\ndate: 2026-01-01\nauthor: "@your-handle"\ntask: "<task-id>"\n---\n\n'
+        "<!-- fill in -->\n"
+    )
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-q", "-m", "add fieldnote templates")
+    r = run("--root", tmp_path, "--base", "main", "--pr-author", "alice")
+    assert r.returncode == 0, r.stdout
+    r_all = run("--root", tmp_path, "--all")
+    assert r_all.returncode == 0, r_all.stdout
+

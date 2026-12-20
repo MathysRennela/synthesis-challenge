@@ -54,23 +54,35 @@ def _synth_rz(angle: float, precision: float):
 
 
 def build_trotter2(task: dict, *, steps: int, precision: float):
-    """Build a second-order Trotter circuit for an uncontrolled task."""
-    if task.get("controlled"):
-        raise SystemExit(
-            f"{task['id']} is a controlled task; see baselines/baselines.py for controlled Pauli gadgets."
-        )
+    """Build a second-order Trotter circuit for an uncontrolled or controlled task.
+
+    For controlled tasks, qubit 0 is the control and system qubit `i` maps to
+    circuit qubit `i + 1`. The identity term `I...I` is a global phase when
+    uncontrolled, but on a controlled task it adds a relative phase `e^{-i c t}`
+    to the |1> branch of the control, implemented by `Rz(-c * t)` on qubit 0.
+    Each controlled Pauli rotation `ctrl-exp(-i angle/2 P)` splits into two
+    half-angle rotations `Rz(+angle/2)` and `Rz(-angle/2)` on the CNOT-ladder
+    pivot, bracketed by `CNOT(0, pivot)`.
+    """
+    controlled = bool(task.get("controlled"))
+    offset = 1 if controlled else 0
+    id_coeff = sum(float(coeff) for pauli, coeff in task["terms"] if set(pauli) == {"I"})
     terms = [(pauli, float(coeff)) for pauli, coeff in task["terms"] if set(pauli) != {"I"}]
     dt = float(task["t"]) / steps
-    # Cache identical (coeff, dt) rotations to keep synthesis fast.
+    # Cache identical rotation angles to keep synthesis fast.
     rz_cache = {}
 
+    def synth_rz_cached(angle):
+        key = round(angle, 14)
+        if key not in rz_cache:
+            rz_cache[key] = _synth_rz(angle, precision)
+        return rz_cache[key]
+
     def pauli_block(pauli, coeff, half_dt):
-        support = [(q, ch) for q, ch in enumerate(pauli) if ch != "I"]
+        support = [(q + offset, ch) for q, ch in enumerate(pauli) if ch != "I"]
         if not support:
             return []
-        key = round(2.0 * coeff * half_dt, 14)
-        if key not in rz_cache:
-            rz_cache[key] = _synth_rz(2.0 * coeff * half_dt, precision)
+        angle = 2.0 * coeff * half_dt
         gates = []
         for q, ch in support:
             if ch == "X":
@@ -80,8 +92,16 @@ def build_trotter2(task: dict, *, steps: int, precision: float):
         for (q0, _), (q1, _) in zip(support, support[1:]):
             gates.append(["CNOT", q0, q1])
         target = support[-1][0]
-        for name in rz_cache[key]:
-            gates.append([name, target])
+        if not controlled:
+            for name in synth_rz_cached(angle):
+                gates.append([name, target])
+        else:
+            for name in synth_rz_cached(0.5 * angle):
+                gates.append([name, target])
+            gates.append(["CNOT", 0, target])
+            for name in synth_rz_cached(-0.5 * angle):
+                gates.append([name, target])
+            gates.append(["CNOT", 0, target])
         for (q0, _), (q1, _) in reversed(list(zip(support, support[1:]))):
             gates.append(["CNOT", q0, q1])
         for q, ch in support:
@@ -91,12 +111,17 @@ def build_trotter2(task: dict, *, steps: int, precision: float):
                 gates.extend([["H", q], ["S", q]])
         return gates
 
+    prefix = []
+    if controlled and abs(id_coeff) > 1e-15:
+        for name in synth_rz_cached(-id_coeff * float(task["t"])):
+            prefix.append([name, 0])
+
     one_step = []
     for pauli, coeff in terms:
         one_step.extend(pauli_block(pauli, coeff, 0.5 * dt))
     for pauli, coeff in reversed(terms):
         one_step.extend(pauli_block(pauli, coeff, 0.5 * dt))
-    return one_step * steps
+    return prefix + one_step * steps
 
 
 def main(argv=None):
