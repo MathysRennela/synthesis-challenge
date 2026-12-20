@@ -274,3 +274,88 @@ def test_tag_filter_badges_regime_notes_and_fieldnotes(tmp_path, smoke_circuit, 
     assert row["method_tags"] == ["trotter-product"]
     assert row["training_regime"] == "general"
 
+
+def test_board_receipt_cache_reuses_and_invalidates(tmp_path, smoke_circuit, monkeypatch):
+    monkeypatch.setattr(verify, "load_suite", lambda s=no_baselines()[1]: s)
+    root = tmp_path / "repo"
+    cache = tmp_path / "memo"
+    add(root, "alpha-entry", smoke_circuit)
+    calls = []
+    real_verify = verify.verify_submission_dir
+    monkeypatch.setattr(verify, "verify_submission_dir", lambda d: calls.append(d.name) or real_verify(d))
+
+    b1 = site_data.load_board(root, cache_dir=cache, jobs=1)
+    assert calls == ["alpha-entry"] and b1["entries"]["alpha-entry"]["receipt"]["passed"]
+
+    calls.clear()
+    b2 = site_data.load_board(root, cache_dir=cache, jobs=1)
+    assert calls == [] and b2["entries"]["alpha-entry"]["receipt"]["passed"]
+    # A hit is the fresh receipt, key order included (the pages render in that order).
+    fresh, hit = b1["entries"]["alpha-entry"]["receipt"], b2["entries"]["alpha-entry"]["receipt"]
+    assert hit == fresh and list(hit) == list(fresh)
+    assert list(hit["resources"]) == list(fresh["resources"])
+
+    # A different numpy, scipy or Python invalidates the memo.
+    real_env = site_data._memo_environment
+    monkeypatch.setattr(site_data, "_memo_environment", lambda r: {**real_env(r), "numpy": "0.0.0"})
+    site_data.load_board(root, cache_dir=cache, jobs=1)
+    assert calls == ["alpha-entry"]
+    monkeypatch.setattr(site_data, "_memo_environment", real_env)
+
+    # A memo file whose receipt does not match the current inputs is never served.
+    calls.clear()
+    for f in cache.glob("*.json"):
+        data = json.loads(f.read_text())
+        data["evaluator_sha256"] = {"verify/verify.py": "0" * 64}
+        f.write_text(json.dumps(data))
+    site_data.load_board(root, cache_dir=cache, jobs=1)
+    assert calls == ["alpha-entry"]
+    calls.clear()
+
+    # Changing verifier hashes invalidates the cache.
+    orig_hashes = verify.verifier_hashes()
+    monkeypatch.setattr(verify, "verifier_hashes", lambda: {**orig_hashes, "verify/verify.py": "0" * 64})
+    b3 = site_data.load_board(root, cache_dir=cache, jobs=1)
+    assert calls == ["alpha-entry"] and b3["entries"]["alpha-entry"]["receipt"]["passed"]
+
+
+def test_target_unitary_is_cached_and_read_only():
+    task, _ = verify.load_task(SMOKE)
+    u1 = verify.target_unitary(task)
+    u2 = verify.target_unitary(task)
+    assert u1 is u2 and not u1.flags.writeable
+
+
+def test_branch_commit_dates_never_reach_the_board(tmp_path, smoke_circuit, monkeypatch):
+    """Only main's first-parent merge times are read; a PR branch's own (backdatable) dates are not."""
+    import subprocess
+    monkeypatch.setattr(verify, "load_suite", lambda s=no_baselines()[1]: s)
+    root = tmp_path / "repo"
+    root.mkdir()
+    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.org", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@example.org", "HOME": str(tmp_path), "PATH": __import__("os").environ["PATH"]}
+
+    def git(*a, date=None):
+        e = dict(env, **({"GIT_COMMITTER_DATE": date, "GIT_AUTHOR_DATE": date} if date else {}))
+        subprocess.run(["git", "-C", str(root), *a], check=True, capture_output=True, env=e)
+
+    git("init", "-q", "-b", "main")
+    git("commit", "-q", "--allow-empty", "-m", "start", date="2026-01-01T00:00:00Z")
+    git("checkout", "-q", "-b", "pr-a")
+    add(root, "pr-a", smoke_circuit)
+    git("add", "-A")
+    git("commit", "-q", "-m", "pr-a circuit", date="2026-01-02T09:00:00Z")
+    git("checkout", "-q", "main")
+    git("merge", "-q", "--no-ff", "pr-a", "-m", "merge a", date="2026-01-02T10:00:00Z")
+    git("checkout", "-q", "-b", "pr-b")
+    add(root, "pr-b", smoke_circuit)
+    git("add", "-A")
+    git("commit", "-q", "-m", "pr-b circuit, backdated", date="2026-01-01T12:00:00Z")
+    git("checkout", "-q", "main")
+    git("merge", "-q", "--no-ff", "pr-b", "-m", "merge b", date="2026-01-04T10:00:00Z")
+
+    board = site_data.load_board(root)
+    assert board["merged_order"] == ["pr-a", "pr-b"]
+    ea, eb = board["entries"]["pr-a"], board["entries"]["pr-b"]
+    assert ea["merged_at"] == "2026-01-02T10:00:00Z" and eb["merged_at"] == "2026-01-04T10:00:00Z"
+    assert "circuit_changed_at" not in ea and "circuit_changed_at" not in eb
