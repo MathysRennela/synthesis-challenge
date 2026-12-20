@@ -256,14 +256,14 @@ def test_new_dry_run_json_training_regime_and_qasm(sandbox, tmp_path, gates, cap
     env = json.loads((sandbox / "submissions" / "qasm-entry" / "submission.json").read_text())
     assert env["training_regime"] == "instance_specific"
 
-    # Second identical entry sees co-record dominance feedback.
+    # A byte-identical second entry is flagged as a duplicate, not a co-record.
     rc = synth.main([
         "new", SMOKE, "qasm-tie", "--qasm", str(qasm_file), "--author", "@alice",
         "--method", "tie", "--tag", "trotter-product", "--dry-run", "--json",
     ])
     assert rc == 0
     tie_out = json.loads(capsys.readouterr().out)
-    assert tie_out["frontier"]["status"] == "co_record"
+    assert tie_out["frontier"]["status"] == "duplicate"
     assert "qasm-entry" in tie_out["frontier"]["ties"]
 
 
@@ -278,3 +278,110 @@ def test_starter_example_trotter_runs_end_to_end(tmp_path):
     assert "Passed:    yes" in proc.stdout and "Frontier:" in proc.stdout
     assert out_gates.is_file() and len(json.loads(out_gates.read_text())) > 0
 
+
+
+def _git_in(root):
+    def git(*a):
+        return subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.org", *a],
+                              check=True, capture_output=True, text=True)
+    return git
+
+
+def test_frontier_counts_only_committed_entries_that_pass_structural_checks(tmp_path, gates, monkeypatch):
+    import shutil
+    monkeypatch.setattr(synth, "ROOT", tmp_path)
+    (tmp_path / "submissions").mkdir()
+    git = _git_in(tmp_path)
+    git("init", "-q", "-b", "main")
+    assert synth.main(["new", SMOKE, "real-entry", "--gates", str(gates), "--author", "a", "--method", "m"]) == 0
+    git("add", "-A")
+    git("commit", "-q", "-m", "real")
+    # A gate-free circuit with a bogus envelope, committed, and a valid-looking copy left untracked.
+    bogus = tmp_path / "submissions" / "bogus"
+    bogus.mkdir()
+    (bogus / "circuit.txt").write_text(verify.dumps_circuit(SMOKE, 4, []))
+    (bogus / "submission.json").write_text("{}\n")
+    git("add", "-A")
+    git("commit", "-q", "-m", "bogus")
+    shutil.copytree(tmp_path / "submissions" / "real-entry", tmp_path / "submissions" / "untracked-copy")
+    ids = [e["submission_id"] for e in synth._scan_task_entries(tmp_path, SMOKE)[SMOKE]]
+    assert ids == ["real-entry"]
+
+
+def test_new_flags_duplicates_and_dry_run_refuses_existing_ids(sandbox, gates, capsys):
+    assert synth.main(["new", SMOKE, "first", "--gates", str(gates), "--author", "a", "--method", "m"]) == 0
+    capsys.readouterr()
+    rc = synth.main(["new", SMOKE, "second", "--gates", str(gates), "--author", "a", "--method", "m",
+                     "--dry-run", "--json"])
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 0 and out["frontier"]["status"] == "duplicate" and out["frontier"]["ties"] == ["first"]
+    assert "authoritative" in out["frontier"]["note"]
+    with pytest.raises(SystemExit):
+        synth.main(["new", SMOKE, "first", "--gates", str(gates), "--author", "a", "--method", "m", "--dry-run"])
+
+
+def test_new_reports_unreadable_input_without_a_traceback(sandbox, tmp_path):
+    with pytest.raises(SystemExit) as e:
+        synth.main(["new", SMOKE, "x", "--qasm", str(tmp_path / "missing.qasm"), "--author", "a", "--method", "m"])
+    assert "cannot read" in str(e.value)
+
+
+def test_pre_commit_refuses_edits_and_deletions_of_base_entries_but_not_merges(tmp_path):
+    import check_pre_commit
+    git = _git_in(tmp_path)
+    git("init", "-q", "-b", "main")
+    sub = tmp_path / "submissions" / "on-main"
+    sub.mkdir(parents=True)
+    circuit = verify.dumps_circuit(SMOKE, 4, [["H", 0], ["CNOT", 0, 1], ["T", 1]])
+    env = json.dumps({"submission_id": "on-main"}, indent=1) + "\n"
+    (sub / "circuit.txt").write_text(circuit)
+    (sub / "submission.json").write_text(env)
+    git("add", "-A")
+    git("commit", "-q", "-m", "entry")
+    args = ["--root", str(tmp_path), "--base", "main"]
+
+    git("rm", "-q", "submissions/on-main/circuit.txt")
+    assert check_pre_commit.main(args) == 1
+    git("reset", "-q", "--hard")
+
+    (sub / "circuit.txt").write_text(verify.dumps_circuit(SMOKE, 4, [["T", 1]]))
+    git("add", "-A")
+    assert check_pre_commit.main(args) == 1
+    git("reset", "-q", "--hard")
+
+    # A merge that brings in other entries is not this hook's business.
+    git("checkout", "-q", "-b", "mine")
+    mine = tmp_path / "submissions" / "mine"
+    mine.mkdir()
+    (mine / "circuit.txt").write_text(circuit)
+    (mine / "submission.json").write_text(env)
+    git("add", "-A")
+    git("commit", "-q", "-m", "mine")
+    git("checkout", "-q", "main")
+    other = tmp_path / "submissions" / "other"
+    other.mkdir()
+    (other / "circuit.txt").write_text(circuit)
+    (other / "submission.json").write_text(env)
+    git("add", "-A")
+    git("commit", "-q", "-m", "other")
+    git("checkout", "-q", "mine")
+    git("merge", "-q", "--no-commit", "--no-ff", "main")
+    assert check_pre_commit.main(["--root", str(tmp_path), "--base", "origin/main"]) == 0
+
+
+def test_pre_commit_grammar_agrees_with_the_verifier_on_baselines_and_mutations():
+    import check_pre_commit
+    for sid in verify.load_suite()["baselines"]:
+        raw = (ROOT / "submissions" / sid / "circuit.txt").read_bytes()
+        assert check_pre_commit.check_circuit_bytes(raw) is None, sid
+        lines = raw.split(b"\n")
+        mutations = [raw + b"\n", raw.rstrip(b"\n"), raw.replace(b"\n", b"\r\n", 1),
+                     b"\n".join(lines[:2] + [b"qubits 01"] + lines[3:]),
+                     b"\n".join(lines[:3] + [b"0 HH", b"0 H"] + lines[3:])]
+        for m in mutations:
+            try:
+                verify.parse_circuit_text(m)
+                ok = True
+            except ValueError:
+                ok = False
+            assert (check_pre_commit.check_circuit_bytes(m) is None) == ok, (sid, m[:60])

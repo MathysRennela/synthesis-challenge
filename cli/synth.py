@@ -38,12 +38,28 @@ import verify  # noqa: E402
 REPO = "unitaryfoundation/synthesis-challenge"
 
 
-def _scan_task_entries(root=ROOT, task_id=None):
-    """Compute exact (t_count, t_depth, ancillas) for committed submissions under `root`.
+LOCAL_NOTE = ("local checkout only: entries are checked structurally (caps, envelope) but their error "
+              "is not re-simulated; the board built from origin/main is authoritative")
 
-    Uses the verifier's own circuit parser and resource counter without running
-    dense unitary simulation, so `tasks`, `frontier`, and dominance feedback
-    run in milliseconds.
+
+def _tracked_submission_ids(root):
+    """Ids with files committed in HEAD, or None outside a git checkout (then every directory counts)."""
+    proc = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--", "submissions/"],
+                          capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        return None
+    return {p.split("/")[1] for p in proc.stdout.split("\0") if p.count("/") == 2}
+
+
+def _scan_task_entries(root=ROOT, task_id=None):
+    """Exact (t_count, t_depth, ancillas) of the committed entries under `root`, by task.
+
+    An entry counts only if it would get past every check short of the error
+    simulation: a valid id, a real directory, the envelope cross-checks and the
+    verifier's structural validation (ancilla, qubit, gate and dense-op caps).
+    Untracked directories are skipped. The error bound is not re-simulated, so
+    `tasks`, `frontier` and the dominance feedback stay fast; entries merged on
+    main passed the full verifier in CI.
     """
     suite = verify.load_suite()
     baseline_ids = set(suite["baselines"])
@@ -58,30 +74,36 @@ def _scan_task_entries(root=ROOT, task_id=None):
     subs_dir = pathlib.Path(root) / "submissions"
     if not subs_dir.is_dir():
         return by_task
-    for d in sorted(subs_dir.glob("*/")):
-        cpath = d / verify.CIRCUIT_FILE
-        epath = d / verify.ENVELOPE_FILE
-        if not cpath.is_file() or not epath.is_file():
+    tracked = _tracked_submission_ids(root)
+    for d in sorted(subs_dir.iterdir()):
+        sid = d.name
+        if not verify.SUBMISSION_ID_RE.fullmatch(sid) or d.is_symlink() or not d.is_dir():
             continue
+        if tracked is not None and sid not in tracked:
+            continue
+        raw_env = verify._read_regular(d / verify.ENVELOPE_FILE, verify.MAX_ENVELOPE_BYTES, verify.ENVELOPE_FILE)
+        raw = verify._read_regular(d / verify.CIRCUIT_FILE, verify.MAX_CIRCUIT_BYTES, verify.CIRCUIT_FILE)
+        if isinstance(raw_env, str) or isinstance(raw, str):
+            continue
+        artifact = verify.sha256_bytes(raw)
         try:
-            circuit = verify.parse_circuit_text(cpath.read_bytes())
-        except Exception:
+            env = verify.parse_strict_json(raw_env)
+            circuit = verify.parse_circuit_text(raw)
+            if circuit["task_id"] not in by_task:
+                continue
+            if verify.check_envelope(env, sid, circuit, artifact, suite):
+                continue
+            n_qubits, n_anc, parsed = verify.validate_circuit_structure(circuit, tasks_by_id[circuit["task_id"]],
+                                                                         suite)
+        except (ValueError, RecursionError):
             continue
-        tid = circuit["task_id"]
-        if tid not in by_task:
-            continue
-        task = tasks_by_id[tid]
-        n_qubits = circuit["n_qubits"]
-        if n_qubits < task["target_qubits"]:
-            continue
-        parsed = [(g[0], tuple(g[1:])) for g in circuit["gates"]]
-        res = verify.count_resources(n_qubits, n_qubits - task["target_qubits"], parsed)
-        by_task[tid].append({
-            "submission_id": d.name,
-            "task_id": tid,
-            "baseline": d.name in baseline_ids,
+        by_task[circuit["task_id"]].append({
+            "submission_id": sid,
+            "task_id": circuit["task_id"],
+            "baseline": sid in baseline_ids,
             "passed": True,
-            "resources": res,
+            "artifact_sha256": artifact,
+            "resources": verify.count_resources(n_qubits, n_anc, parsed),
         })
     return by_task
 
@@ -99,6 +121,18 @@ def compare_to_frontier(task_id: str, receipt: dict, *, root=ROOT, exclude_id=No
         }
     existing = [e for e in _scan_task_entries(root, task_id=task_id).get(task_id, [])
                 if e["submission_id"] != exclude_id]
+    duplicates = sorted(e["submission_id"] for e in existing
+                        if receipt.get("artifact_sha256") and e.get("artifact_sha256") == receipt["artifact_sha256"])
+    if duplicates:
+        return {
+            "status": "duplicate",
+            "board_advancing": False,
+            "dominated_by": [],
+            "ties": duplicates,
+            "beats": [],
+            "summary": f"duplicate: byte-identical to {', '.join(duplicates)} (the duplicate check refuses it)",
+            "note": LOCAL_NOTE,
+        }
     if not existing:
         return {
             "status": "board_advancing",
@@ -107,6 +141,7 @@ def compare_to_frontier(task_id: str, receipt: dict, *, root=ROOT, exclude_id=No
             "ties": [],
             "beats": [],
             "summary": "board-advancing (no other entries on local board)",
+            "note": LOCAL_NOTE,
         }
     cand_vec = frontier.vector(receipt)
     dominated_by = sorted(e["submission_id"] for e in existing if frontier.dominates(e, receipt))
@@ -130,18 +165,29 @@ def compare_to_frontier(task_id: str, receipt: dict, *, root=ROOT, exclude_id=No
         "ties": ties,
         "beats": beats,
         "summary": summary,
+        "note": LOCAL_NOTE,
     }
+
+
+def _read_input(path):
+    try:
+        return pathlib.Path(path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        sys.exit(f"cannot read {path}: {e}")
 
 
 def _load_gates_from_args(args):
     if args.qasm:
-        raw = pathlib.Path(args.qasm).read_text(encoding="utf-8")
+        raw = _read_input(args.qasm)
         try:
             qasm_qubits, gates = qasm_import.parse_qasm2(raw)
         except ValueError as e:
             sys.exit(f"OpenQASM import error in {args.qasm}: {e}")
         return gates, qasm_qubits
-    return json.loads(pathlib.Path(args.gates).read_text(encoding="utf-8")), 0
+    try:
+        return json.loads(_read_input(args.gates)), 0
+    except ValueError as e:
+        sys.exit(f"{args.gates} is not valid JSON: {e}")
 
 
 def cmd_tasks(args):
@@ -167,7 +213,7 @@ def cmd_tasks(args):
             "frontier_size": len(fr),
         })
     if args.json:
-        print(json.dumps({"suite_version": suite["version"], "tasks": rows}, indent=1))
+        print(json.dumps({"suite_version": suite["version"], "note": LOCAL_NOTE, "tasks": rows}, indent=1))
         return 0
     print(f"{'Task':<56} {'Role':<10} {'Q':>3} {'Anc':>3} {'t':>5} {'Best T':>9} {'Best D':>8} {'Entries':>7}")
     print("-" * 108)
@@ -176,6 +222,7 @@ def cmd_tasks(args):
         bd = f"{r['best_t_depth']:,}" if r["best_t_depth"] is not None else "-"
         print(f"{r['task_id']:<56} {r['role']:<10} {r['target_qubits']:>3} {r['max_ancillas']:>3} "
               f"{r['t']:>5} {bt:>9} {bd:>8} {r['entries']:>7}")
+    print(f"\n({LOCAL_NOTE})")
     return 0
 
 
@@ -190,6 +237,7 @@ def cmd_frontier(args):
             "role": task["role"],
             "target_qubits": task["target_qubits"],
             "max_ancillas": task["max_ancillas"],
+            "note": LOCAL_NOTE,
             "frontier": [
                 {
                     "submission_id": e["submission_id"],
@@ -217,6 +265,7 @@ def cmd_frontier(args):
         print(json.dumps(payload, indent=1))
         return 0
     print(f"Task: {task['id']} ({task['role']}, {task['target_qubits']}q, max_ancillas={task['max_ancillas']})")
+    print(f"({LOCAL_NOTE})")
     print("\nOverall Pareto frontier (T-count, T-depth, ancillas):")
     if not fr:
         print("  (no entries)")
@@ -238,7 +287,7 @@ def cmd_frontier(args):
 
 
 def cmd_import_qasm(args):
-    raw = pathlib.Path(args.qasm).read_text(encoding="utf-8")
+    raw = _read_input(args.qasm)
     try:
         n_qubits, gates = qasm_import.parse_qasm2(raw)
     except ValueError as e:
@@ -265,7 +314,7 @@ def cmd_new(args):
     if args.id in suite["baselines"]:
         sys.exit(f"{args.id} is a baseline id")
     d = ROOT / "submissions" / args.id
-    if d.exists() and not args.dry_run:
+    if d.exists() or d.is_symlink():
         sys.exit(f"{d} already exists: entries are never edited, pick a new id")
     gates, qasm_qubits = _load_gates_from_args(args)
     n_qubits = 1 + max(q for g in gates for q in g[1:]) if gates else task["target_qubits"]
@@ -313,7 +362,7 @@ def cmd_new(args):
         else:
             print(f"FAILED: {r['reason']}")
         return 1
-    cmp = compare_to_frontier(r["task_id"], r, root=ROOT, exclude_id=args.id)
+    cmp = compare_to_frontier(r["task_id"], r, root=ROOT)
     written = False
     if not args.dry_run:
         d.mkdir(parents=True)
@@ -340,6 +389,8 @@ def _print_receipt(r, *, cmp=None, as_json=False, written=None, dry_run=False):
               f"error {r['error']['achieved_error']:.3e} on {r['task_id']}")
         if cmp is not None:
             print(f"frontier: {cmp['summary']}")
+            if cmp.get("note"):
+                print(f"          ({cmp['note']})")
         return 0
     print(f"FAILED: {r['reason']}")
     return 1

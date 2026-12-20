@@ -11,6 +11,14 @@ Supported gates (case-insensitive):
 
 Any other gate (e.g. rz, rx, ry, u3, ccx, measure, reset) raises ValueError
 naming the line and gate.
+
+Qubit order: `q[i]` becomes qubit i, with several qregs numbered on in
+declaration order. Tasks are big-endian: qubit 0 is the most significant bit,
+and character k of a Pauli string acts on qubit k (verify/hamiltonian.py).
+Qiskit labels Pauli strings the other way round (little-endian), so a circuit
+built in Qiskit from a task's terms comes out qubit-reversed and fails the
+error check; reverse the qubit indices, or the Pauli strings, before building.
+A qreg wider than the task's target qubits counts the extra qubits as ancillas.
 """
 
 import re

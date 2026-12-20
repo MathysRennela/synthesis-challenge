@@ -25,7 +25,7 @@ Decide which one you are making before you act.
    - **`method.tags`:** take them from `method_tags` in `suite/suite.json`.
    - **Format:** run `make format`, which writes the file in canonical form.
 4. **Verify:** `make verify ID=<id>` (or `python cli/synth.py verify <id> --json`). The receipt must say `"passed": true`.
-5. **Check it is worth filing.** Compare the receipt's T-count, T-depth and ancillas with `python cli/synth.py frontier <task-id>` or the task's entries on the board.
+5. **Check it is worth filing.** Compare the receipt's T-count, T-depth and ancillas with `python cli/synth.py frontier <task-id>` (after pulling main: it reads the local checkout) or, authoritatively, the task's entries on the board.
    - A circuit that an existing entry matches or beats on all three is valid, but it adds nothing; don't file it.
    - Never file a circuit byte-identical to an existing one: the duplicate check refuses it.
 6. **Install hooks and run the pull-request checks locally:** `python cli/synth.py hooks` enables `.githooks/pre-commit` (fast offline check on staged submission layout, canonical JSON, and circuit grammar) and `.githooks/pre-push` (offline preflight). Commit and run `make preflight AUTHOR=<login of whoever will open the PR>`. The duplicate check calls the GitHub API, so it needs `gh` signed in.

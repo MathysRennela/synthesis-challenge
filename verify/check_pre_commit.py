@@ -12,7 +12,11 @@ For staged files under `submissions/`, checks:
   3. Staged `circuit.txt` satisfies the strict canonical `synthesis-circuit 2`
      grammar.
 
-Commits that stage nothing under `submissions/` pass immediately.
+  4. No staged change deletes or edits a file that already exists on the base
+     branch (`origin/main` by default): entries are never edited.
+
+Commits that stage nothing under `submissions/` pass immediately, and so do
+merge commits (a merge of main brings in other entries by design).
 """
 
 import argparse
@@ -64,6 +68,24 @@ def staged_submission_files(root):
     all_subs = [p for p in all_out.split("\0") if p]
     live_subs = [p for p in live_out.split("\0") if p]
     return all_subs, live_subs
+
+
+def in_merge(root):
+    """True while a merge is being concluded: its commit legitimately brings in other entries."""
+    try:
+        _git(root, "rev-parse", "-q", "--verify", "MERGE_HEAD")
+        return True
+    except Exception:
+        return False
+
+
+def on_base(root, base, rel):
+    """True if `rel` exists on `base`; False if not, or if `base` is unknown (no remote fetched yet)."""
+    try:
+        _git(root, "cat-file", "-e", f"{base}:{rel}")
+        return True
+    except Exception:
+        return False
 
 
 def staged_blob(root, rel):
@@ -152,8 +174,12 @@ def check_circuit_bytes(raw: bytes):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Fast pre-commit check for staged submission files.")
     ap.add_argument("--root", default=ROOT)
+    ap.add_argument("--base", default="origin/main", help="branch whose existing entries may not be edited")
     args = ap.parse_args(argv)
     root = os.path.abspath(args.root)
+    if in_merge(root):
+        print("pre-commit: merge in progress; skipping the submission check")
+        return 0
 
     staged = staged_submission_files(root)
     if staged is None:
@@ -174,6 +200,11 @@ def main(argv=None):
         problems.append("commit touches more than one submission directory: "
                         + ", ".join(f"submissions/{i}/" for i in ids)
                         + " (submit one per PR)")
+
+    for rel in all_subs:
+        if on_base(root, args.base, rel):
+            problems.append(f"{rel}: already exists on {args.base}; entries are never edited or deleted, "
+                            "add a new submissions/<id>/ instead")
 
     for rel in live_subs:
         name = os.path.basename(rel)
