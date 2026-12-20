@@ -11,7 +11,7 @@
     ".github/pull_request_template.md": "f151d42f3270afc3df18fc9396ffc2da3f570d171b7d5d55a9889131fee8f82d",
     ".github/workflows/drift.yml": "a6294e73d4b42212744bf451abcba9fdd63f7ee8621cbd46d63aea9958fde3fb",
     ".github/workflows/hygiene.yml": "84e2f8e23dc964362fbd3389f6cea72e30f15ffe0c1dcd62174292aa67a815ba",
-    ".github/workflows/pr-checks.yml": "0ed95584a8eedc6efe3ecb5f1c93d6070331ce982c516ac0df2b7beaea8e0aff",
+    ".github/workflows/pr-checks.yml": "7787d28a32204e57897cdbeaf0cc22efbc975d4aceac7704832d279e086d1cde",
     ".github/workflows/pr-diagnosis.yml": "7c6f2b68949594a39b80fffc802d808c2682231519c0eaad3f2dbe96626f4ccb",
     ".github/workflows/site.yml": "da595c5065be66ddaef011813dce5cd65525c848681d9bf9eb11fa839d7300ed",
     ".githooks/pre-push": "b58f4f9ced9a8b5538b3405464d1a22660cbd0c55301fc40cba99cd593090533",
@@ -19,9 +19,9 @@
     "schemas/submission.schema.json": "f1bc7da995a7b7f706e2f9ecb967a0bdbfddd117b31c53fee182b17eb9083079",
     "verify/attribution.py": "1ad1bcee6cb0a980a1bbb95511bcfe89388ba38e17d73ab0ad66ac9848be1efc",
     "verify/check_added_blobs.py": "cb610ff4835f62cdbf00a383efb8a2b353ce626ceb288bc6c73a2d676c30cfb5",
-    "verify/check_authorship.py": "bb5e48ebd6ae01e198280be282e5a3fd23430203b8d90befd1ff8ea6189fb83f",
+    "verify/check_authorship.py": "e1ace2606be9f4c05b0342ba605ccd058dbd884202b77fbc6d2acd9374a66130",
     "verify/check_pr_duplicates.py": "a9d0c6dadadf9189de0bf7ef4c430a05b9c69777ef98b8f3343d75431b8c1846",
-    "verify/check_prose.py": "7c8a4e19a247b7d46405cf4eb38ebac946c4d785b9bf0d60ef8c31e66a6bdb45",
+    "verify/check_prose.py": "72e74d0bee78caef4708fe40e22107c90de747d35fdee3d0fba9ff8d30e6fd22",
     "verify/check_size_budget.py": "6a3811268642386dcf40d3adb2bd89d9b156293cf574c5b2bf73ae9a131355b9",
     "verify/check_submission_scope.py": "e7ec6d28fb6edf09b5454be0720a1d1dc1b1be2d6fb87f06b8156dc77677e084",
     "verify/check_submission_tree.py": "5b408443b46cc228e0d939acd5b87c90fae088ddaea3bb23b9db326b33665ec0",
@@ -30,6 +30,7 @@
     "verify/check_validator_integrity.py": "77faeadedceaafed08ea8d019fbcb54ee39da1e9ee15b1b1eb53ef544dd593d7",
     "verify/envelope_schema.py": "9e44cd6ad988f502a1a2c831f0cd9767f9e4c7938e0599ce05855fd058dea370",
     "verify/frontier.py": "77b0c7a467c70ad750dd2cd4b371e494915979248b648eb7d041cbf5b1255f27",
+    "verify/frontmatter.py": "cf3be437bdbbfa02aaad545e0ae24888d9f24a82d2a930250f323c31baee8a9e",
     "verify/hamiltonian.py": "7d3ec532cd97822ceb8968002edb61a74b84c23c39a6cbbe51548384a8654525",
     "verify/pr_diagnosis_comment.py": "1f74c318cc92cf30d8dbcf8fa6e38b686e1d9dbeabb8358bb0aaf1ec695f2767",
     "verify/run_pr_checks.py": "b3c23d7cbd5b4c23c070d3aa0dd91fc98fa2d3494da4826cba188f1e16f5d8d8",
@@ -38,10 +39,10 @@
     "site/build.py": "f3a1415796ef3d7f1e501ce19bfcd258b6af9aff011cf992d1f457f9aa258dc1",
     "site/site_assets.py": "6932d993987823b22b333a60987b969efe7da4386f3465f3cf1335eeccbfa067",
     "site/site_charts.py": "6d224a3e84d59194dde2119c87b47d5a8acaf92a0412c2fd356033dcc7092de1",
-    "site/site_data.py": "c6193baef8939dab975b6dbee54edc4d7811c0ce481dab62838e4a9185ebae2c",
+    "site/site_data.py": "84a4c2732353033990a22ecd7f905ea7da22205d89f8c516cdb58cf2e281f680",
     "site/site_exports.py": "4643188976adfcfd5235b46bc208678bb8adc5680ed8c64f5500c6f3d1ce5ebb",
     "site/site_pages.py": "9f48356a30d929daaf0c7b03b176ea099adf2cae87d04b577a3c93c9e040e6b1",
     "site/site_refs.py": "fc960d1c3e54040aae318e80385a7b476196905825f6f5725a6d57036fda43b2",
-    "site/site_render.py": "4b85318b807d17b5193d8f7d014fef94184d7ba6564176a28de9537b2f7fceed"
+    "site/site_render.py": "7513568d2556ad2c32e4059d82105be0b762296b3a0f2d0735ffe87b6f9852ca"
   }
 }

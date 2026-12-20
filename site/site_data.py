@@ -14,7 +14,6 @@ import json
 import os
 import pathlib
 import platform
-import re
 import subprocess
 import sys
 import tempfile
@@ -22,6 +21,7 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "verify"))
 import frontier  # noqa: E402
+import frontmatter  # noqa: E402  the fieldnote parser the prose check binds authors with
 import verify  # noqa: E402
 
 LEVELS = ("invalid", "valid", "record", "significant_record")
@@ -30,38 +30,42 @@ HEADROOM_RATIO = 0.98
 CLEAN_ANCILLA_TOL = 1e-12
 
 # Verified badges: every badge is computed solely from the trusted verifier's
-# receipt and suite pins, never from a self-reported envelope field.
+# receipt, never from a self-reported envelope field. The board re-verifies
+# every entry when it is built, so "passes the current verifier" is what
+# `passed` already says and is not a badge.
 BADGE_INFO = {
-    "verified-current": ("verified", "Verified passing by the current pinned verifier and suite"),
-    "error-headroom": ("<=0.98 eps", "Verified error is at most 0.98 of epsilon"),
+    "error-headroom": ("<=0.98 eps", "Verified error upper bound is at most 0.98 of epsilon"),
     "zero-ancilla": ("0 ancillas", "Verified ancilla-free circuit"),
     "clean-ancilla": ("clean ancillas", "Ancillas uncomputed with verified leakage <= 1e-12"),
 }
-_FRONTMATTER_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?(.*)\Z", re.S)
 
 
-def compute_badges(receipt: dict, suite: dict, vhashes: dict):
-    """Return sorted list of verified badge slugs proved by `receipt`."""
+def _real(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def compute_badges(receipt: dict):
+    """Return the verified badge slugs `receipt` proves, in BADGE_INFO order.
+
+    error-headroom uses `numerical_upper_bound`, the figure pass/fail compares
+    with epsilon (achieved error plus the numerical margin), so it means
+    exactly "verified error <= 0.98 epsilon".
+    """
     if not receipt.get("passed"):
         return []
     badges = []
-    if (
-        receipt.get("evaluator_sha256") == vhashes
-        and receipt.get("manifest_sha256") == suite.get("tasks_manifest_sha256")
-    ):
-        badges.append("verified-current")
     err = receipt.get("error") or {}
     eps = err.get("epsilon_target")
-    ach = err.get("achieved_error")
-    if isinstance(eps, (int, float)) and isinstance(ach, (int, float)) and eps > 0 and ach <= HEADROOM_RATIO * eps:
+    upper = err.get("numerical_upper_bound")
+    if _real(eps) and _real(upper) and eps > 0 and upper <= HEADROOM_RATIO * eps:
         badges.append("error-headroom")
     res = receipt.get("resources") or {}
     anc = res.get("ancillas")
-    if anc == 0:
+    if anc == 0 and not isinstance(anc, bool):
         badges.append("zero-ancilla")
     elif isinstance(anc, int) and anc > 0:
         leak = err.get("ancilla_leakage")
-        if isinstance(leak, (int, float)) and leak <= CLEAN_ANCILLA_TOL:
+        if _real(leak) and leak <= CLEAN_ANCILLA_TOL:
             badges.append("clean-ancilla")
     return badges
 
@@ -78,7 +82,13 @@ def _read_note_text(path: pathlib.Path):
 
 
 def _load_fieldnotes(root: pathlib.Path):
-    """Load fieldnotes/*.md (regular files only), newest filename/date first."""
+    """Load fieldnotes/*.md (regular files only), newest date/filename first.
+
+    Frontmatter is read by verify/frontmatter.py, the parser the prose check
+    binds the author line with. A note whose block that parser refuses (a
+    repeated or case-variant key) is not rendered, so the board never credits
+    an author the check did not see. A note without frontmatter shows no metadata.
+    """
     fdir = root / "fieldnotes"
     if not fdir.is_dir() or fdir.is_symlink():
         return []
@@ -89,14 +99,15 @@ def _load_fieldnotes(root: pathlib.Path):
         text = _read_note_text(p)
         if text is None:
             continue
-        meta, body = {}, text
-        m = _FRONTMATTER_RE.match(text)
-        if m:
-            for line in m.group(1).splitlines():
-                k, sep, v = line.partition(":")
-                if sep and k.strip():
-                    meta[k.strip().lower()] = v.strip().strip("\"'")
-            body = m.group(2)
+        meta, body, problems = frontmatter.parse(text)
+        if problems:
+            continue
+        meta = dict(meta or {})
+        # Credit only a well-formed handle, written as the check reads it.
+        login = frontmatter.author_login(meta)
+        meta.pop("author", None)
+        if login:
+            meta["author"] = "@" + login
         items.append({"slug": p.stem, "path": f"fieldnotes/{p.name}", "meta": meta, "body": body})
     items.sort(key=lambda x: (x["meta"].get("date", ""), x["slug"]), reverse=True)
     return items
@@ -329,7 +340,7 @@ def load_board(root=ROOT, *, cache_dir=None, jobs=None):
             "envelope": env,
             "baseline": sid in baseline_ids,
             "task_id": task_id,
-            "badges": compute_badges(receipt, suite, vhashes),
+            "badges": compute_badges(receipt),
             "note_md": note_md,
         }
 

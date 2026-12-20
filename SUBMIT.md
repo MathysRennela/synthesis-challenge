@@ -107,7 +107,8 @@ The pull request checks refuse a PR that:
 ## Write-ups and fieldnotes (optional)
 
 - **Entry write-up (`notes/<id>.md`):** a short UTF-8 Markdown note (up to 32 KiB) explaining how `<id>` was synthesized, rendered on the entry's page. Add it alongside `submissions/<id>/` or in a follow-up PR opened by one of `<id>`'s authors.
-- **Fieldnotes (`fieldnotes/YYYY-MM-DD-<slug>.md`):** dated Markdown notes (up to 32 KiB) on failed, abandoned, or exploratory synthesis attempts, rendered on the board's Fieldnotes page. Start with YAML frontmatter crediting your GitHub handle (`title`, `date`, `author: "@your-handle"`, `task`), and note the method/settings tried, the error and cost reached, why it was abandoned, and what would make a retry worthwhile.
+- **Fieldnotes (`fieldnotes/YYYY-MM-DD-<slug>.md`):** dated Markdown notes (up to 32 KiB) on failed, abandoned, or exploratory synthesis attempts, rendered on the board's Fieldnotes page. Start with YAML frontmatter crediting your GitHub handle (`title`, `date`, `author: "@your-handle"`, `task`; one lowercase `key: value` per line, each key once), and note the method/settings tried, the error and cost reached, why it was abandoned, and what would make a retry worthwhile.
+- Only the authors of an entry may later change or remove its `notes/<id>.md`, and only a fieldnote's author may change or remove that fieldnote (its `author:` line never changes).
 - Both `notes/` and `fieldnotes/` are checked by `verify/check_prose.py`: cite only paths that exist in the repository (or pin an external repository), leave no placeholder comments or checklist scaffolding, and never cite gitignored outputs.
 
 ## How it is ranked

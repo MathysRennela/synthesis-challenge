@@ -308,21 +308,28 @@ def test_all_sweeps_committed_prose_only_and_report_groups_by_target(tmp_path):
 # --- fieldnote attribution --------------------------------------------------------
 
 
-def fieldnote_repo(tmp_path, text, modify=False):
+def fieldnote_repo(tmp_path, text, modify=False, author="Alice", base_text='---\nauthor: "@someone"\n---\n\nold\n'):
+    """Commit a fieldnote on a branch off main (on top of a base version if `modify`) and run the check.
+
+    `text` None deletes the base version instead.
+    """
     git(tmp_path, "init", "-q")
     git(tmp_path, "symbolic-ref", "HEAD", "refs/heads/main")
     (tmp_path / "README.md").write_text("x\n")
     if modify:
         (tmp_path / "fieldnotes").mkdir()
-        (tmp_path / "fieldnotes" / "2026-12-01-x.md").write_text('---\nauthor: "@someone"\n---\n\nold\n')
+        (tmp_path / "fieldnotes" / "2026-12-01-x.md").write_text(base_text)
     git(tmp_path, "add", "-A")
     git(tmp_path, "commit", "-q", "-m", "base")
     git(tmp_path, "checkout", "-q", "-b", "feature")
     (tmp_path / "fieldnotes").mkdir(exist_ok=True)
-    (tmp_path / "fieldnotes" / "2026-12-01-x.md").write_text(text)
+    if text is None:
+        (tmp_path / "fieldnotes" / "2026-12-01-x.md").unlink()
+    else:
+        (tmp_path / "fieldnotes" / "2026-12-01-x.md").write_text(text)
     git(tmp_path, "add", "-A")
     git(tmp_path, "commit", "-q", "-m", "note")
-    return run("--root", tmp_path, "--base", "main", "--pr-author", "Alice")
+    return run("--root", tmp_path, "--base", "main", "--pr-author", author)
 
 
 def test_added_fieldnote_crediting_the_pr_author_passes(tmp_path):
@@ -342,8 +349,62 @@ def test_added_fieldnote_without_frontmatter_fails(tmp_path):
     assert "fieldnote has no frontmatter" in r.stdout
 
 
-def test_modified_fieldnote_is_exempt_from_attribution(tmp_path):
+def test_added_empty_fieldnote_fails(tmp_path):
+    r = fieldnote_repo(tmp_path, "")
+    assert r.returncode == 1
+    assert "fieldnote has no frontmatter" in r.stdout
+
+
+@pytest.mark.parametrize("block", [
+    'author: "@alice"\nAuthor: "@victim"',   # first case-sensitive author line passes, the site took the last
+    'author: "@alice"\nauthor: "@victim"',
+    'Author: "@alice"',
+    'author: "@alice"\n  author: "@victim"',
+])
+def test_repeated_or_case_variant_frontmatter_keys_fail(tmp_path, block):
+    r = fieldnote_repo(tmp_path, f"---\n{block}\n---\n\nA finding.\n")
+    assert r.returncode == 1
+    assert "fieldnote frontmatter is ambiguous" in r.stdout
+
+
+def test_ambiguous_frontmatter_fails_without_a_pr_author(tmp_path):
+    (tmp_path / "fieldnotes").mkdir()
+    (tmp_path / "fieldnotes" / "n.md").write_text('---\nauthor: "@a"\nAuthor: "@b"\n---\n\nx\n')
+    r = run("--root", tmp_path, "--files", "fieldnotes/n.md")
+    assert r.returncode == 1 and "repeated frontmatter key 'Author'" in r.stdout
+
+
+def test_modified_fieldnote_by_its_author_passes(tmp_path):
+    r = fieldnote_repo(tmp_path, '---\nauthor: "@someone"\n---\n\nold, typo fixed\n', modify=True, author="Someone")
+    assert r.returncode == 0, r.stdout
+
+
+def test_modified_fieldnote_by_a_non_author_fails(tmp_path):
     r = fieldnote_repo(tmp_path, '---\nauthor: "@someone"\n---\n\nold, typo fixed\n', modify=True)
+    assert r.returncode == 1
+    assert "fieldnote belongs to another author" in r.stdout and "@someone" in r.stdout
+
+
+def test_modified_fieldnote_may_not_take_over_the_author_line(tmp_path):
+    r = fieldnote_repo(tmp_path, '---\nauthor: "@alice"\n---\n\nmine now\n', modify=True)
+    assert r.returncode == 1
+    assert "fieldnote belongs to another author" in r.stdout
+
+
+def test_modified_fieldnote_author_line_may_not_change(tmp_path):
+    r = fieldnote_repo(tmp_path, '---\nauthor: "@bob"\n---\n\nold\n', modify=True, author="Someone")
+    assert r.returncode == 1
+    assert "fieldnote author line changed" in r.stdout
+
+
+def test_deleted_fieldnote_by_a_non_author_fails(tmp_path):
+    r = fieldnote_repo(tmp_path, None, modify=True)
+    assert r.returncode == 1
+    assert "deletes a note by @someone" in r.stdout
+
+
+def test_deleted_fieldnote_by_its_author_passes(tmp_path):
+    r = fieldnote_repo(tmp_path, None, modify=True, author="someone")
     assert r.returncode == 0, r.stdout
 
 

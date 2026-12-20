@@ -5,7 +5,8 @@
 #     name a submission; TODO/FIXME/TBD count as leftover scaffolding; an allow-list of public organisation
 #     repositories (owner-qualified names) and SHA-256 hashes of private repository names (bare names), applied
 #     to the PR body, notes, added lines and commit messages, with the owner of a GitHub merge line's head
-#     branch dropped; code-revision checks dropped
+#     branch dropped; code-revision checks dropped; fieldnote authors read by verify/frontmatter.py (shared with
+#     the site) and bound on every add, modify and delete
 """Check that a PR body and its notes only point at things a reader can open.
 
 The board's durable value is the evidence trail, and an evidence trail that cites
@@ -33,10 +34,15 @@ scaffolding (an unedited `synth submit` draft footer, HTML comments, unticked
 checklist boxes, TODO markers); session URLs; and a note `notes/<id>.md` whose
 `<id>` names no `submissions/<id>/` entry in the tree.
 
-When `--pr-author` is given (CI always passes it), every fieldnote ADDED by the
-PR must credit the PR author's handle in its frontmatter `author:` line.
-Modified files are exempt (fixing a typo in someone else's note is fine); a
-missing author line fails.
+When `--pr-author` is given (CI always passes it), every fieldnote the PR
+touches is bound to its author. An ADDED fieldnote must credit the PR author's
+handle in its frontmatter `author:` line. A fieldnote that already exists on
+the base may be modified, deleted or replaced only by the author its base
+version credits, and a modification may not change that `author:` line. A
+missing or unreadable author line fails. Frontmatter is read by
+verify/frontmatter.py, the same parser the site uses, which refuses a repeated
+or case-variant key (`author:` then `Author:`), so the handle checked here is
+the handle the board shows.
 
 Only files CHANGED by the PR are checked: Markdown under `notes/` and
 `fieldnotes/`. Either directory may be absent, in which case there is nothing
@@ -64,6 +70,9 @@ import os
 import re
 import subprocess
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import frontmatter  # noqa: E402  the one fieldnote parser, shared with the site
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -161,10 +170,8 @@ ARXIV_ID = re.compile(r"^(quant-ph|math|cs|cond-mat|physics)/")
 # A note is filed under its entry's id: lowercase [a-z0-9-], as submissions/<id>/.
 NOTE_ID = re.compile(r"^notes/([a-z0-9-]+)\.md$")
 
-# Frontmatter of a fieldnote: the block between the opening and closing `---`.
-FRONTMATTER = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.S)
-# `author: "@handle"` (quotes and @ optional). GitHub logins are case-insensitive.
-AUTHOR_LINE = re.compile(r"^author:\s*[\"']?@?([A-Za-z0-9][A-Za-z0-9-]*)[\"']?\s*$", re.M)
+# Fieldnotes the site does not render as notes: they describe the directory.
+FIELDNOTE_INDEXES = {"fieldnotes/README.md", "fieldnotes/TEMPLATE.md"}
 
 # The note template is scaffolding by definition: it carries the placeholders
 # and the instruction comment that every real note must not.
@@ -430,18 +437,47 @@ def write_report(problems, nfiles, path):
         f.write("\n".join(lines) + "\n")
 
 
-def added_fieldnotes(base, root):
-    """Fieldnotes ADDED (not modified) by this PR, or None if git failed."""
+def touched_fieldnotes(base, root):
+    """(merge base, [fieldnotes/*.md paths this PR adds, modifies, deletes or retypes]), or None if git failed.
+
+    No diff filter and --no-renames: a rename is the deletion of the old path
+    plus the addition of the new one, and each is bound on its own.
+    """
     try:
+        mb = subprocess.check_output(["git", "merge-base", base, "HEAD"], cwd=root, text=True,
+                                     stderr=subprocess.PIPE).strip()
         out = subprocess.check_output(
-            ["git", "diff", "-z", "--name-only", "--diff-filter=A", f"{base}...HEAD", "--", "fieldnotes/"],
+            ["git", "diff", "-z", "--name-only", "--no-renames", f"{mb}..HEAD", "--", "fieldnotes/"],
             cwd=root,
             text=True,
+            stderr=subprocess.PIPE,
         )
     except Exception as e:
         print(f"could not diff vs {base}: {e}; failing closed")
         return None
-    return [f for f in out.split("\0") if f.endswith(".md")]
+    return mb, [f for f in out.split("\0") if f.endswith(".md")]
+
+
+ABSENT = object()  # _blob_at: the path is not in that tree
+
+
+def _blob_at(rev, rel, root):
+    """The text of `rel` at `rev`, ABSENT when it is not there, or None when it is not a regular file or git failed."""
+    try:
+        out = subprocess.check_output(["git", "ls-tree", "-z", rev, "--", rel], cwd=root, text=True,
+                                      stderr=subprocess.PIPE)
+        entry = next((e for e in out.split("\0") if e.partition("\t")[2] == rel), None)
+        if entry is None:
+            return ABSENT
+        mode, kind, sha = entry.partition("\t")[0].split(" ")
+        if mode != "100644" or kind != "blob":
+            print(f"{rel} at {rev} is not a regular file (mode {mode})")
+            return None
+        return subprocess.check_output(["git", "cat-file", "blob", sha], cwd=root, text=True, errors="replace",
+                                       stderr=subprocess.PIPE)
+    except Exception as e:
+        print(f"could not read {rel} at {rev}: {e}; failing closed")
+        return None
 
 
 def added_lines(base, root):
@@ -513,23 +549,70 @@ def check_repository_names(base, root, problems):
     return True
 
 
-def check_fieldnote_author(rel, text, pr_author, problems):
-    """A newly added fieldnote must credit the PR author's own handle."""
-    fm = FRONTMATTER.match(text)
-    if not fm:
-        problems.append((rel, "fieldnote has no frontmatter", "cannot verify the author line"))
+def _add_problem(problems, entry):
+    if entry not in problems:
+        problems.append(entry)
+
+
+def check_fieldnote_frontmatter(rel, text, problems):
+    """Refuse a fieldnote frontmatter block the shared parser cannot read unambiguously.
+
+    Returns the parsed meta (None when there is no block or it was refused).
+    """
+    meta, _, why = frontmatter.parse(text)
+    for w in why:
+        _add_problem(problems, (rel, "fieldnote frontmatter is ambiguous", w))
+    return meta
+
+
+def fieldnote_author(rel, text, problems):
+    """(login or None, ok): the login a fieldnote credits, reporting why it cannot be read."""
+    meta, _, why = frontmatter.parse(text)
+    if why:
+        for w in why:
+            _add_problem(problems, (rel, "fieldnote frontmatter is ambiguous", w))
+        return None, False
+    if meta is None:
+        _add_problem(problems, (rel, "fieldnote has no frontmatter", "cannot verify the author line"))
+        return None, False
+    login = frontmatter.author_login(meta)
+    if login is None:
+        _add_problem(problems, (rel, "fieldnote frontmatter states no author", 'expected author: "@<login>"'))
+        return None, False
+    return login, True
+
+
+def check_fieldnote_author(rel, text, pr_author, problems, base_text=None):
+    """Bind one touched fieldnote to the PR author.
+
+    `text` is the note in the PR (None when the PR deletes it) and `base_text`
+    the note on the base (None when the PR adds it). An added note must credit
+    the PR author. An existing note may be changed or deleted only by the
+    author its base version credits, and its author line may not change.
+    """
+    pr = pr_author.lower()
+    if base_text is not None:
+        original, ok = fieldnote_author(f"{rel} (on the base)", base_text, problems)
+        if not ok:
+            return
+        if original != pr:
+            verb = "deletes" if text is None else "changes"
+            _add_problem(problems, (rel, "fieldnote belongs to another author",
+                                    f"the PR {verb} a note by @{original}, but the PR is by @{pr_author}"))
+            return
+        if text is None:
+            return
+        now, ok = fieldnote_author(rel, text, problems)
+        if ok and now != original:
+            _add_problem(problems, (rel, "fieldnote author line changed",
+                                    f"the note credited @{original} and now credits @{now}; the author may not change"))
         return
-    am = AUTHOR_LINE.search(fm.group(1))
-    if not am:
-        problems.append((rel, "fieldnote frontmatter states no author", f'expected author: "@{pr_author}"'))
-    elif am.group(1).lower() != pr_author.lower():
-        problems.append(
-            (
-                rel,
-                "fieldnote author does not match the PR author",
-                f"note credits @{am.group(1)} but the PR is by @{pr_author}",
-            )
-        )
+    if text is None:
+        return
+    login, ok = fieldnote_author(rel, text, problems)
+    if ok and login != pr:
+        _add_problem(problems, (rel, "fieldnote author does not match the PR author",
+                                f"note credits @{login} but the PR is by @{pr_author}"))
 
 
 def main(argv):
@@ -572,6 +655,8 @@ def main(argv):
             continue
         with open(path, encoding="utf-8") as f:
             text = f.read()
+        if rel.startswith("fieldnotes/") and rel not in FIELDNOTE_INDEXES:
+            check_fieldnote_frontmatter(rel, text, problems)
         note_id = None
         m = NOTE_ID.match(rel)
         if m and rel not in NOTE_INDEXES:
@@ -583,15 +668,20 @@ def main(argv):
             check_text(f.read(), BODY_LABEL, root, problems)
 
     if args.pr_author:
-        added = added_fieldnotes(args.base, root)
-        if added is None:
+        touched = touched_fieldnotes(args.base, root)
+        if touched is None:
             return 1
-        for rel in added:
-            path = os.path.join(root, rel)
-            if not os.path.exists(path):
+        merge_base, paths = touched
+        for rel in paths:
+            base_text = _blob_at(merge_base, rel, root)
+            head_text = _blob_at("HEAD", rel, root)
+            if base_text is None or head_text is None:
+                _add_problem(problems, (rel, "fieldnote is not a regular file", "cannot bind it to an author"))
                 continue
-            with open(path, encoding="utf-8") as f:
-                check_fieldnote_author(rel, f.read(), args.pr_author, problems)
+            if base_text is ABSENT and head_text is ABSENT:
+                continue
+            check_fieldnote_author(rel, None if head_text is ABSENT else head_text, args.pr_author, problems,
+                                   base_text=None if base_text is ABSENT else base_text)
 
     if args.report:
         write_report(problems, len(files), args.report)

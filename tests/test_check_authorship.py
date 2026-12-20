@@ -242,3 +242,59 @@ def test_followup_note_for_missing_submission_is_rejected(repo, capsys):
     assert run(repo, "alice") == 1
     assert "no matching submission" in capsys.readouterr().out
 
+
+
+def _base_with_note(repo, text="Alice's write-up.\n"):
+    """Put notes/alice-h2.md on main, then return to the change branch."""
+    git(repo, "checkout", "-q", "main")
+    write_file(repo, "notes/alice-h2.md", text)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "note on main")
+    git(repo, "checkout", "-q", "-B", "change", "main")
+
+
+def test_note_deletion_by_non_author_is_refused(repo, capsys):
+    _base_with_note(repo)
+    os.remove(os.path.join(repo, "notes/alice-h2.md"))
+    assert run(repo, "bob") == 1
+    out = capsys.readouterr().out
+    assert "notes/alice-h2.md" in out and "not @bob" in out
+
+
+def test_note_deletion_by_its_author_binds(repo):
+    _base_with_note(repo)
+    os.remove(os.path.join(repo, "notes/alice-h2.md"))
+    assert run(repo, "alice") == 0
+
+
+def test_note_modification_by_non_author_is_refused(repo, capsys):
+    _base_with_note(repo)
+    write_file(repo, "notes/alice-h2.md", "Rewritten by someone else.\n")
+    assert run(repo, "bob") == 1
+    assert "not @bob" in capsys.readouterr().out
+
+
+def test_note_type_change_by_non_author_is_refused(repo, capsys):
+    _base_with_note(repo)
+    path = os.path.join(repo, "notes/alice-h2.md")
+    os.remove(path)
+    os.symlink("../submissions/alice-h2/submission.json", path)
+    assert run(repo, "bob") == 1
+    assert "not @bob" in capsys.readouterr().out
+
+
+def test_note_rename_away_from_another_entry_is_refused(repo, capsys):
+    _base_with_note(repo)
+    write_submission(repo, "bob-h2", envelope(submission_id="bob-h2", authors=["@bob"]))
+    git(repo, "mv", "notes/alice-h2.md", "notes/bob-h2.md")
+    assert run(repo, "bob") == 1
+    out = capsys.readouterr().out
+    assert "notes/alice-h2.md" in out and "not @bob" in out
+
+
+@pytest.mark.parametrize("rel", ["notes/README.md", "notes/a/b.md", "notes/X.md", "notes/alice-h2.txt"])
+def test_other_paths_under_notes_are_refused(repo, capsys, rel):
+    write_file(repo, rel, "x\n")
+    assert run(repo, "alice") == 1
+    out = capsys.readouterr().out
+    assert rel in out and "notes/ holds only notes/<id>.md" in out
