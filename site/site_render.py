@@ -27,9 +27,15 @@ SITE_DESCRIPTION = (
     "Pareto frontiers of T-count, T-depth and ancillas."
 )
 
-# Plausible's per-site script URL is public configuration, not a secret. None
-# until the board has its own analytics site; then no analytics script is sent.
+# Plausible's per-site script URL is public configuration, not a secret.
+# Intentionally left disabled (None) for launch (#46): no third-party analytics
+# script is emitted.
 PLAUSIBLE_SCRIPT_SRC = None
+
+OG_IMAGE_PATH = "og-image.png"
+OG_IMAGE_WIDTH = 1200
+OG_IMAGE_HEIGHT = 630
+OG_IMAGE_ALT = "Synthesis Challenge — Verified Clifford+T Hamiltonian evolution leaderboard by Unitary Foundation"
 
 _SAFE_SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 _SAFE_DATA_SCRIPT_ID = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
@@ -111,11 +117,13 @@ def plausible_snippet(custom_properties=None):
 def discovery_meta(title, path, description):
     """Return the description, canonical URL and OpenGraph/Twitter tags.
 
-    ``path`` is the page's path below SITE_URL ("" for the board). There is no
-    share image, so the Twitter card is the text-only "summary" and og:image is
-    left out; Twitter reads the title and description from the og: tags.
+    ``path`` is the page's path below SITE_URL ("" for the board). Emits the
+    static 1200x630 ``og-image.png`` preview card and ``summary_large_image``
+    Twitter card; Twitter reads the title and description from the og: tags.
     """
     url = html.escape(f"{SITE_URL}/{path}", quote=True)
+    img = html.escape(f"{SITE_URL}/{OG_IMAGE_PATH}", quote=True)
+    alt = html.escape(OG_IMAGE_ALT, quote=True)
     t = html.escape(title, quote=True)
     dsc = html.escape(description, quote=True)
     return (
@@ -123,7 +131,13 @@ def discovery_meta(title, path, description):
         f'<link rel=canonical href="{url}">'
         f'<meta property=og:type content=website><meta property=og:site_name content="{SITE_NAME}">'
         f'<meta property=og:title content="{t}"><meta property=og:description content="{dsc}">'
-        f'<meta property=og:url content="{url}"><meta name=twitter:card content=summary>'
+        f'<meta property=og:url content="{url}">'
+        f'<meta property=og:image content="{img}">'
+        f'<meta property=og:image:width content="{OG_IMAGE_WIDTH}">'
+        f'<meta property=og:image:height content="{OG_IMAGE_HEIGHT}">'
+        f'<meta property=og:image:alt content="{alt}">'
+        f'<meta name=twitter:card content=summary_large_image>'
+        f'<meta name=twitter:image content="{img}">'
     )
 
 

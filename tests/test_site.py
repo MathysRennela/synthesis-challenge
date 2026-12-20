@@ -57,8 +57,8 @@ def _built(tmp_path_factory, smoke_circuit):
 def test_every_page_and_export_is_written(built):
     out, board = built
     for rel in ("index.html", "rules.html", "significant-records.html", "fieldnotes.html", "references.html", "404.html",
-                "style.css", "favicon.svg", "leaderboard.json", "leaderboard.csv", "stats.json", "feed.xml",
-                "sitemap.xml", "robots.txt", "llms.txt", ".nojekyll"):
+                "style.css", "favicon.svg", "og-image.png", "leaderboard.json", "leaderboard.csv", "stats.json",
+                "feed.xml", "sitemap.xml", "robots.txt", "llms.txt", ".nojekyll"):
         assert (out / rel).is_file(), rel
     for tid in board["tasks"]:
         assert (out / "tasks" / f"{tid}.html").is_file()
@@ -440,3 +440,26 @@ def test_branch_commit_dates_never_reach_the_board(tmp_path, smoke_circuit, monk
     ea, eb = board["entries"]["pr-a"], board["entries"]["pr-b"]
     assert ea["merged_at"] == "2026-01-02T10:00:00Z" and eb["merged_at"] == "2026-01-04T10:00:00Z"
     assert "circuit_changed_at" not in ea and "circuit_changed_at" not in eb
+
+
+def test_social_share_card_and_analytics_disabled(built):
+    import struct
+    import site_render
+
+    out, _ = built
+    png = (out / "og-image.png").read_bytes()
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert png[12:16] == b"IHDR"
+    w, h = struct.unpack(">II", png[16:24])
+    assert (w, h) == (1200, 630)
+
+    index = (out / "index.html").read_text()
+    img_url = f"{site_render.SITE_URL}/og-image.png"
+    assert f'<meta property=og:image content="{img_url}">' in index
+    assert '<meta property=og:image:width content="1200">' in index
+    assert '<meta property=og:image:height content="630">' in index
+    assert "<meta name=twitter:card content=summary_large_image>" in index
+    assert f'<meta name=twitter:image content="{img_url}">' in index
+    assert site_render.PLAUSIBLE_SCRIPT_SRC is None
+    assert "plausible" not in index.lower()
+

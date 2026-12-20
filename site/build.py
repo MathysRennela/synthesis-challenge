@@ -18,6 +18,7 @@ sys.path.insert(0, str(HERE))
 
 import site_assets  # noqa: E402
 import site_exports  # noqa: E402
+import site_og_image  # noqa: E402
 import site_pages  # noqa: E402
 import site_refs  # noqa: E402
 from site_data import ROOT, load_board  # noqa: E402
@@ -41,6 +42,7 @@ def build(out, root=ROOT, *, cache_dir=None, jobs=None):
     pages = []
     write(out, "style.css", site_assets.CSS + site_assets.SYNTH_CSS, pages)
     write(out, "favicon.svg", site_assets.FAVICON, pages)
+    (out / "og-image.png").write_bytes(site_og_image.render_og_image_png())
     write(out, "index.html", site_pages.home_page(board), pages)
     write(out, "rules.html", site_pages.rules_page(board), pages)
     write(out, "significant-records.html", site_pages.significant_records_page(board), pages)
