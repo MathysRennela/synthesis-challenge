@@ -6,14 +6,14 @@ Most contributions are submissions: see [`SUBMIT.md`](SUBMIT.md). This file cove
 
 `verify/`, `site/`, `suite/`, `schemas/`, `.github/`, `.githooks/`, `.python-version`, `pyproject.toml`, `uv.lock` and `conftest.py` decide what the board accepts and how it ranks entries.
 
-- **Review.** A change to any of them needs a review from a code owner (`.github/CODEOWNERS`).
+- **Review.** A change to any of them gets a review request from the code owners (`.github/CODEOWNERS`). Reviews do not block the merge; the required `checks` and `tests` jobs do.
 - **Re-pin.** The same pull request must re-pin the manifest:
 
   ```sh
   uv run --frozen python verify/check_validator_integrity.py --update
   ```
 
-  The manifest diff shows exactly which trusted files changed, and the code owner's review of that diff is what accepts them.
+  The manifest diff shows exactly which trusted files changed, so a reviewer sees them at a glance, and the `checks` job fails if a trusted file drifts from its pin.
 - **No mixing.** A pull request may change trusted paths or add a submission, never both.
 
 Run the tests before opening a pull request:

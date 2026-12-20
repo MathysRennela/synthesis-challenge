@@ -22,6 +22,7 @@ def test_diagnosis_quotes_only_the_summary_and_neutralises_it():
 def test_diagnosis_captures_verifier_fail_and_check_reasons():
     log = (
         "checks\tverify\t2026-12-19T10:00:00.1Z FAIL  my-sub: error 2.3e-03 + margin 1.0e-10 > epsilon 1.0e-03\n"
+        "checks\tverify\t2026-12-19T10:00:00.1Z TIMEOUT  my-sub: interrupted by time limit (infrastructure failure)\n"
         "checks\tchecks\t2026-12-19T10:00:00.2Z FAIL: the trusted validation stack drifted from its pin:\n"
         "checks\tchecks\t2026-12-19T10:00:00.3Z   - verify/verify.py: changed\n"
         "checks\tchecks\t2026-12-19T10:00:00.4Z Authorship mismatch: PR author must be listed\n"
@@ -34,6 +35,7 @@ def test_diagnosis_captures_verifier_fail_and_check_reasons():
     lines = P.summary(log)
     joined = "\n".join(lines)
     assert "FAIL  my-sub: error 2.3e-03" in joined
+    assert "TIMEOUT  my-sub: interrupted by time limit" in joined
     assert "verify/verify.py: changed" in joined
     assert "submissions/my-sub: authors" in joined
     assert "/tmp/secret.py" in joined
