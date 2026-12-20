@@ -1,0 +1,29 @@
+{
+ "schema_version": "0.1.0",
+ "challenge_id": "ft.block-synthesis",
+ "challenge_version": "0.1.0-draft",
+ "track_id": "molecular-evolution",
+ "task_ids": [
+  "molecular-evolution.h2-4q-uncontrolled-t1.5-eps1e-3@0.1.0-draft"
+ ],
+ "submission_id": "trial-fork-e2e-41",
+ "authors": [
+  "@MathysRennela"
+ ],
+ "method": {
+  "name": "second-order Trotter trial for cross-repository fork pipeline verification",
+  "tags": [
+   "trotter-product"
+  ]
+ },
+ "artifact": {
+  "kind": "synthesis-circuit",
+  "path": "circuit.txt",
+  "sha256": "a09f275720f81fdaa67d46c4b0259d8fe14313521e504875a26b04858bd5d092"
+ },
+ "provenance": {
+  "source_repository": "unpublished",
+  "source_revision": "unpublished"
+ },
+ "training_regime": "general"
+}
