@@ -263,7 +263,7 @@ def test_verify_changed_all_verifies_every_submission(pr_tree, capsys):
 def test_verify_changed_timeout_exits_124_without_writing_invalid_receipt(pr_tree, tmp_path, monkeypatch, capsys):
     import time
     _add(pr_tree, "slow-entry")
-    monkeypatch.setattr(verify, "verify_submission_dir", lambda p: time.sleep(5))
+    monkeypatch.setattr(verify, "verify_submission_dir", lambda p, **_kw: time.sleep(5))
     out_dir = tmp_path / "receipts"
     rc = verify_changed.main(["--root", str(pr_tree), "--base", "main", "--out-dir", str(out_dir),
                               "--timeout-seconds", "0.05"])
@@ -281,7 +281,7 @@ def test_verify_changed_second_sigterm_still_exits_124(pr_tree, tmp_path, monkey
 
     _add(pr_tree, "slow-entry")
 
-    def two_signals(_p):
+    def two_signals(_p, **_kw):
         os.kill(os.getpid(), signal.SIGTERM)
 
     real_print = print
@@ -298,3 +298,29 @@ def test_verify_changed_second_sigterm_still_exits_124(pr_tree, tmp_path, monkey
     assert rc == verify_changed.TIMEOUT_EXIT_CODE
     assert "TIMEOUT  slow-entry" in capsys.readouterr().out
     assert signal.getsignal(signal.SIGTERM) == prev
+
+
+@pytest.mark.skipif(H2_BASELINE is None, reason="needs baselines")
+def test_verify_changed_requires_current_version_on_pr_but_allows_compatible_on_all(pr_tree, monkeypatch, capsys):
+    base_suite = verify.load_suite()
+    bumped = {**base_suite, "version": "0.1.0", "compatible_versions": [base_suite["version"]]}
+    monkeypatch.setattr(verify, "load_suite", lambda: bumped)
+    _add(pr_tree, "legacy-entry")
+
+    # A new PR submission targeting the prior compatible version is refused.
+    assert verify_changed.main(["--root", str(pr_tree), "--base", "main"]) == 1
+    out = capsys.readouterr().out
+    assert "FAIL  legacy-entry" in out and "challenge_version" in out
+
+    # The --all compatibility sweep accepts committed entries under compatible_versions.
+    assert verify_changed.main(["--root", str(pr_tree), "--all"]) == 0
+    assert "ok    legacy-entry" in capsys.readouterr().out
+
+
+def test_calibrate_caps_workflow_runs_on_pinned_runner():
+    wf = (ROOT / ".github" / "workflows" / "calibrate-caps.yml").read_text()
+    assert "workflow_dispatch:" in wf
+    assert "runs-on: ubuntu-24.04" in wf
+    assert "enable-cache: false" in wf
+    assert "calibration/calibrate_caps.py" in wf
+    assert "--pinned-runner" in wf

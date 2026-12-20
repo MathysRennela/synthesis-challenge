@@ -765,7 +765,24 @@ def verify_circuit_file(path, *, submission_id=None):
     return verify_circuit_bytes(raw, submission_id=submission_id)
 
 
-def check_envelope(env: dict, sub_id: str, circuit: dict, artifact_sha256: str, suite: dict):
+def accepted_suite_versions(suite: dict, *, require_current: bool = False):
+    """Suite versions accepted in submission envelopes, current version first.
+
+    A frozen task is never edited when the suite bumps its version (for example
+    from 0.1.0-draft to 0.1.0 at freeze, or from 0.1.0 to 0.2.0 when new tasks
+    are added). Prior versions listed under `compatible_versions` in suite.json
+    remain valid for committed entries on the board and compatibility sweeps;
+    newly submitted PRs pass `require_current=True` so they name `suite["version"]`.
+    """
+    current = suite["version"]
+    if require_current:
+        return (current,)
+    extra = [v for v in suite.get("compatible_versions", ()) if isinstance(v, str) and v != current]
+    return (current, *extra)
+
+
+def check_envelope(env: dict, sub_id: str, circuit: dict, artifact_sha256: str, suite: dict, *,
+                   require_current_version: bool = False):
     """Cross-check the fields of submission.json the verdict relies on. Returns a reason or None.
 
     The whole envelope is first validated against the vendored common schema
@@ -785,9 +802,15 @@ def check_envelope(env: dict, sub_id: str, circuit: dict, artifact_sha256: str, 
         return "authors must be a non-empty list of GitHub handles written with their @, such as \"@octocat\""
     if (env.get("baseline") is True) != (sub_id in suite.get("baselines", [])):
         return "baseline must be true exactly for the submission ids listed under baselines in suite.json"
-    want_task = f"{circuit['task_id']}@{suite['version']}"
+    allowed_versions = accepted_suite_versions(suite, require_current=require_current_version)
+    env_version = env.get("challenge_version")
+    if env_version not in allowed_versions:
+        if len(allowed_versions) == 1:
+            return f"challenge_version must be {allowed_versions[0]!r}"
+        return f"challenge_version must be one of {list(allowed_versions)!r}"
+    want_task = f"{circuit['task_id']}@{env_version}"
     if env.get("task_ids") != [want_task]:
-        return f"task_ids must be [{want_task!r}], the task this circuit names at this suite version"
+        return f"task_ids must be [{want_task!r}], the task this circuit names at suite version {env_version!r}"
     method = env.get("method")
     vocab = suite.get("method_tags", {})
     if not isinstance(method, dict) or not isinstance(method.get("name"), str) or not method["name"].strip():
@@ -803,7 +826,7 @@ def check_envelope(env: dict, sub_id: str, circuit: dict, artifact_sha256: str, 
     return None
 
 
-def verify_submission_dir(path):
+def verify_submission_dir(path, *, require_current_version: bool = False):
     """Verify submissions/<id>/: the envelope, the circuit, and that they agree."""
     t0 = time.perf_counter()
     path = pathlib.Path(path)
@@ -832,7 +855,8 @@ def verify_submission_dir(path):
         circuit = parse_circuit_text(raw)
     except ValueError as e:
         return _rejection(str(e), t0, submission_id=sub_id, artifact_sha256=artifact)
-    reason = check_envelope(env, sub_id, circuit, artifact, load_suite())
+    reason = check_envelope(env, sub_id, circuit, artifact, load_suite(),
+                            require_current_version=require_current_version)
     if reason:
         return _rejection(reason, t0, submission_id=sub_id, artifact_sha256=artifact)
     res = verify_circuit(circuit, submission_id=sub_id, artifact_sha256=artifact)

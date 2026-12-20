@@ -354,7 +354,7 @@ def cmd_new(args):
         staged.mkdir()
         (staged / verify.CIRCUIT_FILE).write_text(text, encoding="ascii")
         (staged / verify.ENVELOPE_FILE).write_text(env_text, encoding="utf-8")
-        r = verify.verify_submission_dir(staged)
+        r = verify.verify_submission_dir(staged, require_current_version=True)
     if not r["passed"]:
         if args.json:
             print(json.dumps({"passed": False, "written": False, "dry_run": bool(args.dry_run), "receipt": r},

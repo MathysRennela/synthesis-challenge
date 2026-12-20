@@ -504,6 +504,36 @@ def test_submission_directory_names_are_restricted(tmp_path, valid_h2_circuit, b
     assert not res["passed"] and "directory name" in res["reason"]
 
 
+def test_compatible_suite_version_handling(tmp_path, valid_h2_circuit, monkeypatch):
+    bumped = {**SUITE, "version": "0.1.0", "compatible_versions": [SUITE["version"]]}
+    monkeypatch.setattr(verify, "load_suite", lambda: bumped)
+    c = valid_h2_circuit
+    text = verify.dumps_circuit(c["task_id"], c["n_qubits"], c["gates"])
+
+    # Historical submission recorded under a compatible prior suite version.
+    old_env = valid_envelope("old-entry", c, text)
+    old_dir = write_submission(tmp_path, "old-entry", c,
+                               envelope_bytes=(json.dumps(old_env, indent=1) + "\n").encode())
+    assert verify.verify_submission_dir(old_dir)["passed"]
+    strict = verify.verify_submission_dir(old_dir, require_current_version=True)
+    assert not strict["passed"] and "challenge_version" in strict["reason"]
+
+    # Mismatched challenge_version vs task_ids suffix is always rejected.
+    mismatch_env = {**old_env, "submission_id": "mismatch-entry", "challenge_version": "0.1.0"}
+    mismatch_dir = write_submission(tmp_path, "mismatch-entry", c,
+                                    envelope_bytes=(json.dumps(mismatch_env, indent=1) + "\n").encode())
+    mismatch = verify.verify_submission_dir(mismatch_dir)
+    assert not mismatch["passed"] and "task_ids" in mismatch["reason"]
+
+    # Unlisted suite version is always rejected.
+    unknown_env = {**old_env, "submission_id": "unknown-entry", "challenge_version": "0.0.1",
+                   "task_ids": [f"{c['task_id']}@0.0.1"]}
+    unknown_dir = write_submission(tmp_path, "unknown-entry", c,
+                                   envelope_bytes=(json.dumps(unknown_env, indent=1) + "\n").encode())
+    unknown = verify.verify_submission_dir(unknown_dir)
+    assert not unknown["passed"] and "challenge_version" in unknown["reason"]
+
+
 def test_hostile_undeclared_ancilla_is_rejected(valid_h2_circuit):
     res = verify.verify_circuit(hostile.undeclared_ancilla(valid_h2_circuit))
     assert not res["passed"] and "invalid 2q targets" in res["reason"]

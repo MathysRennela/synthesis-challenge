@@ -108,7 +108,11 @@ def main(argv=None):
     try:
         for sid in ids:
             current = sid
-            res = verify.verify_submission_dir(root / "submissions" / sid)
+            sub_dir = root / "submissions" / sid
+            if args.all:
+                res = verify.verify_submission_dir(sub_dir)
+            else:
+                res = verify.verify_submission_dir(sub_dir, require_current_version=True)
             if args.out_dir:
                 out = pathlib.Path(args.out_dir)
                 out.mkdir(parents=True, exist_ok=True)

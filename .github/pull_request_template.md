@@ -1,8 +1,3 @@
-<!--
-A submission PR adds one new submissions/<id>/ with circuit.txt and submission.json, and nothing else.
-The prose check reads this description: cite only paths that exist in the repository, and no private repository.
--->
-
 **Task:** `<task id>`
 
 **Method:** <what you did, in a sentence or two>

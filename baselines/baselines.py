@@ -690,15 +690,18 @@ def rebuild(ids=None, write=False):
             continue
         env = json.loads((d / verify.ENVELOPE_FILE).read_text())
         rec = env["recipe"]
-        suite_version = verify.load_suite()["version"]
+        suite = verify.load_suite()
+        accepted_versions = verify.accepted_suite_versions(suite)
         task_id, _, task_version = env["task_ids"][0].partition("@")
-        # A rebuild only means something in the environment and suite the recipe names.
-        for what, recorded, current in (("pygridsynth", rec.get("pygridsynth"), version("pygridsynth")),
-                                        ("challenge_version", env.get("challenge_version"), suite_version),
-                                        ("task version", task_version, suite_version)):
-            if recorded != current:
-                raise SystemExit(f"{d.name}: recorded {what} {recorded!r} does not match {current!r}; "
-                                 "a rebuild here would not test the recipe")
+        # A rebuild only means something in the environment and a compatible suite version.
+        if rec.get("pygridsynth") != version("pygridsynth"):
+            raise SystemExit(f"{d.name}: recorded pygridsynth {rec.get('pygridsynth')!r} does not match "
+                             f"{version('pygridsynth')!r}; a rebuild here would not test the recipe")
+        env_version = env.get("challenge_version")
+        if env_version not in accepted_versions or task_version != env_version:
+            raise SystemExit(f"{d.name}: recorded version {env_version!r} / task version {task_version!r} "
+                             f"does not match accepted suite versions {list(accepted_versions)!r}; "
+                             "a rebuild here would not test the recipe")
         task, _ = verify.load_task(task_id)
         if rec.get("conserved_terms_once") is not None and \
                 rec["conserved_terms_once"] != bool(conserved_single_qubit_terms(task)):

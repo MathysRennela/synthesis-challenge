@@ -1,0 +1,46 @@
+name: calibrate-caps
+
+# Manual workflow to run calibration/calibrate_caps.py on the pinned ubuntu-24.04
+# runner (never on a workstation) and record the measured gate/dense-op caps in
+# the job summary for suite freeze or new-task calibration. Read-only, no secrets.
+on:
+  workflow_dispatch:
+    inputs:
+      budget:
+        description: "Worst-case verification budget in seconds"
+        required: false
+        default: "30"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: calibrate-caps
+  cancel-in-progress: false
+
+jobs:
+  calibrate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - run: uv sync --frozen --no-dev
+      - name: calibrate task caps on pinned ubuntu-24.04 runner
+        env:
+          BUDGET: ${{ inputs.budget || '30' }}
+        run: |
+          uv run --frozen --no-dev python calibration/calibrate_caps.py \
+            --budget "$BUDGET" --pinned-runner --out "$RUNNER_TEMP/caps.json"
+          {
+            echo "### Calibrated caps (pinned ubuntu-24.04 runner)"
+            echo ""
+            echo '```json'
+            cat "$RUNNER_TEMP/caps.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

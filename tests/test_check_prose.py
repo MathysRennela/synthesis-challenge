@@ -210,6 +210,12 @@ def test_sample_pr_body_passes_against_the_real_tree(tmp_path):
     assert "prose check ok" in r.stdout
 
 
+def test_pull_request_template_passes_prose_check():
+    r = run("--files", "--body-file", ROOT / ".github" / "pull_request_template.md")
+    assert r.returncode == 0, r.stdout
+    assert "prose check ok" in r.stdout
+
+
 @pytest.mark.parametrize(
     "cited, why",
     [

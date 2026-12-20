@@ -112,6 +112,8 @@ def main():
     ap.add_argument("--monomial-sample", type=int, default=30000)
     ap.add_argument("--dense-sample", type=int, default=300)
     ap.add_argument("--out", help="write the measurements as JSON")
+    ap.add_argument("--pinned-runner", action="store_true",
+                    help="mark the output JSON as measured on the pinned ubuntu-24.04 runner")
     args = ap.parse_args()
 
     suite = verify.load_suite()
@@ -152,7 +154,7 @@ def main():
         pathlib.Path(args.out).write_text(json.dumps({
             "budget_seconds": args.budget,
             "machine": platform.machine(), "processor": platform.processor(),
-            "python": platform.python_version(), "pinned_runner": False,
+            "python": platform.python_version(), "pinned_runner": bool(args.pinned_runner),
             "rows": rows}, indent=1) + "\n")
 
 
