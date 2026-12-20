@@ -17,18 +17,18 @@ Decide which one you are making before you act.
 
 ## Making a submission, step by step
 
-1. **Pick a task** from `suite/suite.json` and read its file under `suite/tasks/`. The terms, `t`, `epsilon`, `controlled` and the caps are binding.
-2. **Build the circuit** as a gate list over H, S, Sdg, X, Y, Z, T, Tdg, CNOT and CZ (items such as `["H", 0]` and `["CNOT", 0, 1]`), saved as JSON. `python cli/synth.py new <task-id> <id> --gates gates.json --author @<login> --method "<what you did>" --tag <tag>` writes both files and verifies them; add `--agent-model` and `--agent-harness`. Never write `circuit.txt` by hand.
+1. **Pick a task** from `suite/suite.json` (or run `python cli/synth.py tasks --json` and `python cli/synth.py frontier <task-id> --json`) and read its file under `suite/tasks/`. The terms, `t`, `epsilon`, `controlled` and the caps are binding.
+2. **Build the circuit** as a gate list over H, S, Sdg, X, Y, Z, T, Tdg, CNOT and CZ (items such as `["H", 0]` and `["CNOT", 0, 1]`) saved as JSON, or as an OpenQASM 2.0 Clifford+T file (`--qasm`). `python cli/synth.py new <task-id> <id> --gates gates.json --author @<login> --method "<what you did>" --tag <tag>` writes both files, verifies them, and reports local Pareto dominance; add `--agent-model`, `--agent-harness`, `--training-regime`, `--dry-run`, or `--json` as needed. Never write `circuit.txt` by hand.
 3. **Write `submission.json`** from the template in `SUBMIT.md`:
    - **`authors`:** the GitHub handles of the people responsible, and it must include whoever opens the pull request. A model or tool is never an author.
    - **AI help:** name the model in `provenance.agent_model` and the tool in `provenance.agent_harness`.
    - **`method.tags`:** take them from `method_tags` in `suite/suite.json`.
    - **Format:** run `make format`, which writes the file in canonical form.
-4. **Verify:** `make verify ID=<id>`. The receipt must say `"passed": true`.
-5. **Check it is worth filing.** Compare the receipt's T-count, T-depth and ancillas with the task's entries on the board, or in `leaderboard.json`.
+4. **Verify:** `make verify ID=<id>` (or `python cli/synth.py verify <id> --json`). The receipt must say `"passed": true`.
+5. **Check it is worth filing.** Compare the receipt's T-count, T-depth and ancillas with `python cli/synth.py frontier <task-id>` (after pulling main: it reads the local checkout) or, authoritatively, the task's entries on the board.
    - A circuit that an existing entry matches or beats on all three is valid, but it adds nothing; don't file it.
    - Never file a circuit byte-identical to an existing one: the duplicate check refuses it.
-6. **Run the pull-request checks locally:** `make preflight AUTHOR=<login of whoever will open the PR>`. The duplicate check calls the GitHub API, so it needs `gh` signed in.
+6. **Install hooks and run the pull-request checks locally:** `python cli/synth.py hooks` enables `.githooks/pre-commit` (fast offline check on staged submission layout, canonical JSON, and circuit grammar) and `.githooks/pre-push` (offline preflight). Commit and run `make preflight AUTHOR=<login of whoever will open the PR>`. The duplicate check calls the GitHub API, so it needs `gh` signed in.
 7. **Open the pull request** with the template in `.github/pull_request_template.md`. The prose check reads the description: cite only paths that exist in this repository.
 
 ## What you must not do

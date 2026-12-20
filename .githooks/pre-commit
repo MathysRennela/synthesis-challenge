@@ -1,0 +1,6 @@
+#!/bin/sh
+# Fast, offline check on staged submission files before every commit:
+# single submissions/<id>/ directory, canonical submission.json formatting,
+# and strict circuit.txt grammar. Install with `python cli/synth.py hooks`.
+# Skip once with `git commit --no-verify`.
+exec python3 verify/check_pre_commit.py
