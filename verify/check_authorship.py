@@ -29,6 +29,11 @@ is a separate check's business). Unlike the qldpc-challenge original, which
 reviews edits to existing codes through a set of narrow bindings, there is no
 edit path here, so every case either binds or fails.
 
+Write-ups bind the same way: every notes/<id>.md the PR adds, modifies,
+deletes or retypes (renames count as a deletion plus an addition) must belong
+to a submission the PR author is an author of, unless the PR adds that
+submission itself. Any other path under notes/ is refused.
+
 Fails CLOSED: a git failure, an unreadable or malformed submission.json, or an
 added directory without one is a failure, because a new entry that cannot be
 bound to its author must not merge.
@@ -46,6 +51,7 @@ missing or malformed --author).
 import argparse
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -239,6 +245,36 @@ def parse_args(argv):
     return args
 
 
+NOTE_RE = re.compile(r"notes/([a-z0-9][a-z0-9-]{0,127})\.md")
+
+
+def touched_notes(base, root=ROOT):
+    """(notes, bad) for every path under notes/ the PR changes, or None on git error.
+
+    `notes` is the sorted (path, <id>) pairs of notes/<id>.md files the PR
+    adds, modifies, deletes or retypes. No diff filter and --no-renames, so a
+    rename is the deletion of one note plus the addition of another and both
+    are bound. `bad` is every other changed path under notes/ (an index file,
+    a subdirectory, an id the submissions could not use): refused, not skipped.
+    """
+    try:
+        out = _git(root, "diff", "-z", "--name-only", "--no-renames", f"{base}...HEAD", "--", "notes")
+    except subprocess.CalledProcessError as e:
+        print(f"(could not diff notes/ vs {base}: {(e.stderr or str(e)).strip()})")
+        return None
+    except Exception as e:
+        print(f"(could not diff notes/ vs {base}: {e})")
+        return None
+    found, bad = [], []
+    for rel in (p for p in out.split("\0") if p):
+        m = NOTE_RE.fullmatch(rel)
+        if m:
+            found.append((rel, m.group(1)))
+        else:
+            bad.append(rel)
+    return sorted(found), sorted(bad)
+
+
 def main(argv):
     try:
         args = parse_args(argv)
@@ -246,6 +282,7 @@ def main(argv):
         return e.code if isinstance(e.code, int) else 2
     author, root = args.author, args.root
 
+    note_checks, bad_notes = [], []
     if args.paths:
         dirs = [os.path.dirname(p) if os.path.basename(p) == ENVELOPE_FILE else p for p in args.paths]
     else:
@@ -258,7 +295,14 @@ def main(argv):
         dirs, existing = changes
         for d in existing:
             print(f"skip  {d}: already on {args.base}; existing entries are not re-bound")
-    if not dirs:
+        touched = touched_notes(args.base, root)
+        if touched is None:
+            print("failing closed: note authorship cannot be checked without the diff")
+            return 1
+        notes, bad_notes = touched
+        added_ids = {os.path.basename(d) for d in dirs}
+        note_checks = [(rel, sid) for rel, sid in notes if sid not in added_ids]
+    if not dirs and not note_checks and not bad_notes:
         print("no added submissions to check")
         return 0
 
@@ -269,6 +313,23 @@ def main(argv):
             print(f"ok    {d}: {ok}")
         else:
             violations.append((d, why))
+
+    for rel in bad_notes:
+        violations.append((rel, "notes/ holds only notes/<id>.md write-ups, <id> a submission id "
+                                "(lowercase [a-z0-9-]); no other file may be added, changed or removed there"))
+
+    for rel, sid in note_checks:
+        sub_path = os.path.join(root, SUBMISSIONS, sid, ENVELOPE_FILE)
+        doc, why = load_envelope(sub_path)
+        if why:
+            violations.append((rel, f"no matching submission at {SUBMISSIONS}/{sid}/{ENVELOPE_FILE} ({why})"))
+            continue
+        hs = handles(doc)
+        if author not in hs:
+            violations.append((rel, f"note for {sid} may only be added, edited or removed by its authors "
+                                    f"{['@' + h for h in hs]}, not @{author}"))
+        else:
+            print(f"ok    {rel}: PR author @{author} is an author of {sid}")
 
     if violations:
         print(

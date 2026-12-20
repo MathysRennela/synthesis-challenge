@@ -246,6 +246,8 @@ def test_the_checks_job_runs_only_trusted_code():
     assert "for attempt in 1 2" in job and "124" in job
     tests_job = text.split("\n  tests:\n", 1)[1].split("\n  checks:\n", 1)[0]
     assert "data_only=true" in tests_job and "verify/verify_changed.py --root . --all" in tests_job
+    # A submission PR that also carries its notes/<id>.md write-up is still data only.
+    assert "grep -qvE '^(submissions|notes)/'" in tests_job
 
 
 @pytest.mark.skipif(H2_BASELINE is None, reason="needs baselines")

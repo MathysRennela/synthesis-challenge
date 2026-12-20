@@ -36,12 +36,14 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 SUBMISSIONS_DIR = "submissions/"
+NOTES_DIR = "notes/"
 CIRCUIT_FILE = "circuit.txt"
 ENVELOPE_FILE = "submission.json"
 SUBMISSION_FILES = frozenset({CIRCUIT_FILE, ENVELOPE_FILE})
 # Copied from verify.SUBMISSION_ID_RE rather than imported: verify.py needs
 # numpy and scipy, and this check must run before they are installed.
 SUBMISSION_ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,127}")
+NOTE_FILE_RE = re.compile(r"notes/([a-z0-9][a-z0-9-]{0,127})\.md")
 REGULAR_MODE = "100644"
 
 CRITICAL_PREFIXES = (
@@ -114,9 +116,34 @@ def _tree_entries(ref, path, root):
     return entries
 
 
+def _entry_mode(ref, path, root):
+    """Return the git mode of `path` at `ref`, "" if absent, or None on git error."""
+    try:
+        out = subprocess.check_output(
+            ["git", "ls-tree", "-z", ref, "--", path],
+            cwd=root,
+            text=True,
+            stderr=subprocess.PIPE,
+        )
+    except Exception as e:
+        print(f"could not inspect {path} at {ref}: {e}; failing closed")
+        return None
+    for line in out.split("\0"):
+        meta, _, name = line.partition("\t")
+        if name == path:
+            return meta.split(" ")[0]
+    return ""
+
+
 def is_submission(path):
     """Return whether path is untrusted submission data."""
     return path.startswith(SUBMISSIONS_DIR)
+
+
+def note_id(path):
+    """Return <id> if path is notes/<id>.md, else None."""
+    m = NOTE_FILE_RE.fullmatch(path)
+    return m.group(1) if m else None
 
 
 def submission_id(path):
@@ -141,8 +168,16 @@ def classify(files):
 
 
 def outside_surface(files):
-    """Return the changed paths a submission PR may not carry."""
-    return [f for f in files if not is_submission(f)]
+    """Return the changed paths a submission PR may not carry.
+
+    A submission PR carries submissions/<id>/{circuit.txt,submission.json} and,
+    optionally, a matching notes/<id>.md. Any other path (including a note for
+    a different id) is outside the submission surface.
+    """
+    sub_ids = {submission_id(f) for f in files if is_submission(f)}
+    sub_ids.discard(None)
+    allowed_note = f"{NOTES_DIR}{next(iter(sub_ids))}.md" if len(sub_ids) == 1 else None
+    return [f for f in files if not is_submission(f) and f != allowed_note]
 
 
 def misplaced(files):
@@ -217,7 +252,7 @@ def main(argv):
     outside = outside_surface(files)
     if outside:
         print("Submission PR carries paths outside the submission surface.")
-        print("A submission PR adds one submissions/<id>/ directory and nothing else.")
+        print("A submission PR adds one submissions/<id>/ directory (plus optional notes/<id>.md) and nothing else.")
         print("Any other change goes in its own PR.")
         _print_list("Outside the surface:", outside)
         return 1
@@ -269,6 +304,18 @@ def main(argv):
         print(f"The files of {sub}/ must be regular, non-executable files (mode {REGULAR_MODE}).")
         _print_list("Not regular files:", [f"{sub}/{n} (mode {held[n]})" for n in irregular])
         return 1
+
+    note_path = f"{NOTES_DIR}{ids[0]}.md"
+    if note_path in files:
+        if note_path not in added_set:
+            print(f"Submission PR modifies or deletes {note_path} instead of adding a new note.")
+            return 1
+        nmode = _entry_mode("HEAD", note_path, root)
+        if nmode is None:
+            return 1
+        if nmode != REGULAR_MODE:
+            print(f"{note_path} must be a regular, non-executable file (mode {REGULAR_MODE}), got {nmode}.")
+            return 1
 
     print(f"submission scope ok ({sub}/)")
     return 0

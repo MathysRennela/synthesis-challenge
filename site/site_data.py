@@ -21,9 +21,96 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "verify"))
 import frontier  # noqa: E402
+import frontmatter  # noqa: E402  the fieldnote parser the prose check binds authors with
 import verify  # noqa: E402
 
 LEVELS = ("invalid", "valid", "record", "significant_record")
+MAX_NOTE_BYTES = 32 * 1024
+HEADROOM_RATIO = 0.98
+CLEAN_ANCILLA_TOL = 1e-12
+
+# Verified badges: every badge is computed solely from the trusted verifier's
+# receipt, never from a self-reported envelope field. The board re-verifies
+# every entry when it is built, so "passes the current verifier" is what
+# `passed` already says and is not a badge.
+BADGE_INFO = {
+    "error-headroom": ("<=0.98 eps", "Verified error upper bound is at most 0.98 of epsilon"),
+    "zero-ancilla": ("0 ancillas", "Verified ancilla-free circuit"),
+    "clean-ancilla": ("clean ancillas", "Ancillas uncomputed with verified leakage <= 1e-12"),
+}
+
+
+def _real(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def compute_badges(receipt: dict):
+    """Return the verified badge slugs `receipt` proves, in BADGE_INFO order.
+
+    error-headroom uses `numerical_upper_bound`, the figure pass/fail compares
+    with epsilon (achieved error plus the numerical margin), so it means
+    exactly "verified error <= 0.98 epsilon".
+    """
+    if not receipt.get("passed"):
+        return []
+    badges = []
+    err = receipt.get("error") or {}
+    eps = err.get("epsilon_target")
+    upper = err.get("numerical_upper_bound")
+    if _real(eps) and _real(upper) and eps > 0 and upper <= HEADROOM_RATIO * eps:
+        badges.append("error-headroom")
+    res = receipt.get("resources") or {}
+    anc = res.get("ancillas")
+    if anc == 0 and not isinstance(anc, bool):
+        badges.append("zero-ancilla")
+    elif isinstance(anc, int) and anc > 0:
+        leak = err.get("ancilla_leakage")
+        if _real(leak) and leak <= CLEAN_ANCILLA_TOL:
+            badges.append("clean-ancilla")
+    return badges
+
+
+def _read_note_text(path: pathlib.Path):
+    """Read a regular UTF-8 note under MAX_NOTE_BYTES, or None if absent/invalid."""
+    raw = verify._read_regular(path, MAX_NOTE_BYTES, path.name)
+    if isinstance(raw, str):
+        return None
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def _load_fieldnotes(root: pathlib.Path):
+    """Load fieldnotes/*.md (regular files only), newest date/filename first.
+
+    Frontmatter is read by verify/frontmatter.py, the parser the prose check
+    binds the author line with. A note whose block that parser refuses (a
+    repeated or case-variant key) is not rendered, so the board never credits
+    an author the check did not see. A note without frontmatter shows no metadata.
+    """
+    fdir = root / "fieldnotes"
+    if not fdir.is_dir() or fdir.is_symlink():
+        return []
+    items = []
+    for p in sorted(fdir.glob("*.md"), reverse=True):
+        if p.name in ("README.md", "TEMPLATE.md"):
+            continue
+        text = _read_note_text(p)
+        if text is None:
+            continue
+        meta, body, problems = frontmatter.parse(text)
+        if problems:
+            continue
+        meta = dict(meta or {})
+        # Credit only a well-formed handle, written as the check reads it.
+        login = frontmatter.author_login(meta)
+        meta.pop("author", None)
+        if login:
+            meta["author"] = "@" + login
+        items.append({"slug": p.stem, "path": f"fieldnotes/{p.name}", "meta": meta, "body": body})
+    items.sort(key=lambda x: (x["meta"].get("date", ""), x["slug"]), reverse=True)
+    return items
 
 
 def _to_utc_z(iso_str: str) -> str:
@@ -186,6 +273,7 @@ def load_board(root=ROOT, *, cache_dir=None, jobs=None):
     vhashes = verify.verifier_hashes()
     menv = _memo_environment(root) if cache_dir is not None else None
     baseline_ids = set(suite["baselines"])
+    notes_dir = root / "notes"
 
     candidates = []
     for d in sorted((root / "submissions").glob("*/")):
@@ -243,12 +331,17 @@ def load_board(root=ROOT, *, cache_dir=None, jobs=None):
             task_id = declared[0].partition("@")[0]
         if task_id not in {t["id"] for t in suite["tasks"]}:
             task_id = None
+        note_md = None
+        if notes_dir.is_dir() and not notes_dir.is_symlink():
+            note_md = _read_note_text(notes_dir / f"{sid}.md")
         entries[sid] = {
             "id": sid,
             "receipt": receipt,
             "envelope": env,
             "baseline": sid in baseline_ids,
             "task_id": task_id,
+            "badges": compute_badges(receipt),
+            "note_md": note_md,
         }
 
     missing = sorted(s for s in baseline_ids if s not in entries or not entries[s]["receipt"].get("passed"))
@@ -308,7 +401,13 @@ def load_board(root=ROOT, *, cache_dir=None, jobs=None):
         entries[s]["level"] = "invalid"
         entries[s]["board_advancing"] = False
         entries[s]["significance"] = None
-    return {"suite": suite, "tasks": tasks, "entries": entries, "merged_order": merged_ids}
+    return {
+        "suite": suite,
+        "tasks": tasks,
+        "entries": entries,
+        "merged_order": merged_ids,
+        "fieldnotes": _load_fieldnotes(root),
+    }
 
 
 def best(task_board, axis):

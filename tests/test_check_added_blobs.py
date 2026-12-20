@@ -233,3 +233,15 @@ def test_an_executable_submission_file_is_refused_but_an_executable_script_is_no
     assert "submissions/x/circuit.txt" in out and "100644" in out and "scripts/run.sh" not in out
     import check_submission_scope
     assert C.SUBMISSION_FILE_MODE == check_submission_scope.REGULAR_MODE
+
+
+def test_notes_and_fieldnotes_have_a_32kib_cap(tmp_path, capsys):
+    repo = _repo(tmp_path)
+    _commit(repo, {"notes/ok.md": 1000, "notes/too-big.md": C.MAX_NOTE_BYTES + 1,
+                   "fieldnotes/2026-04-01-huge.md": C.MAX_NOTE_BYTES + 1})
+    assert _main(repo) == 1
+    out = capsys.readouterr().out
+    assert "notes/ok.md" not in out
+    assert "notes/too-big.md" in out and "for a note" in out
+    assert "fieldnotes/2026-04-01-huge.md" in out and "for a note" in out
+

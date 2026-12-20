@@ -46,7 +46,7 @@ jobs:
             exit 0
           fi
           files=$(git diff --name-only --no-renames "origin/$BASE"...HEAD)
-          if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qv '^submissions/'; then
+          if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvE '^(submissions|notes)/'; then
             echo "data_only=true" >> "$GITHUB_OUTPUT"
             echo "trusted_changed=false" >> "$GITHUB_OUTPUT"
             echo "Submission-only PR: skipping Python self-tests (verified by the trusted checks job)." >> "$GITHUB_STEP_SUMMARY"

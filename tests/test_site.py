@@ -56,7 +56,7 @@ def _built(tmp_path_factory, smoke_circuit):
 
 def test_every_page_and_export_is_written(built):
     out, board = built
-    for rel in ("index.html", "rules.html", "significant-records.html", "references.html", "404.html",
+    for rel in ("index.html", "rules.html", "significant-records.html", "fieldnotes.html", "references.html", "404.html",
                 "style.css", "favicon.svg", "leaderboard.json", "leaderboard.csv", "stats.json", "feed.xml",
                 "sitemap.xml", "robots.txt", "llms.txt", ".nojekyll"):
         assert (out / rel).is_file(), rel
@@ -96,7 +96,7 @@ def test_exports_are_consistent_with_the_board(built):
     stats = json.loads((out / "stats.json").read_text())
     assert stats["submissions"] == 3 and stats["valid_submissions"] == 1  # the malformed author is refused
     sitemap = (out / "sitemap.xml").read_text()
-    assert "index.html" in sitemap and "404.html" not in sitemap
+    assert "index.html" in sitemap and "fieldnotes.html" in sitemap and "404.html" not in sitemap
 
 
 def test_every_page_carries_the_draft_banner_until_freeze(built):
@@ -174,6 +174,7 @@ def test_rules_show_the_bar_as_a_percentage(built):
     rules = (out / "rules.html").read_text()
     assert "at least 5%" in rules and "at least 0.05" not in rules
     assert "<h2>T-depth</h2>" in rules and "submitted gate order" in rules
+    assert "<h2>Verified badges</h2>" in rules and "error-headroom" in rules and "verified-current" not in rules
     assert "<p>.</p>" not in rules and ".." not in rules.split("Evolution times")[-1][:400]
 
 
@@ -190,6 +191,169 @@ def test_submit_template_is_canonical_json():
     text = (pathlib.Path(__file__).resolve().parent.parent / "SUBMIT.md").read_text()
     block = re.search(r"```json\n(.*?)\n```", text, re.S).group(1)
     assert block == json.dumps(json.loads(block), indent=1, ensure_ascii=False)
+
+
+def test_verified_badges_awarded_and_withheld():
+    base_receipt = {
+        "passed": True,
+        "error": {"epsilon_target": 1e-3, "achieved_error": 5e-4, "numerical_upper_bound": 5.1e-4,
+                  "ancilla_leakage": 0.0},
+        "resources": {"ancillas": 0},
+    }
+    assert site_data.compute_badges(base_receipt) == ["error-headroom", "zero-ancilla"]
+    # Passing re-verification is what `passed` says; there is no badge for it.
+    assert "verified-current" not in site_data.BADGE_INFO
+    # Invalid receipt earns zero badges.
+    assert site_data.compute_badges({**base_receipt, "passed": False}) == []
+    # error-headroom reads the bound pass/fail uses (error plus margin), not the bare error:
+    # an achieved error under 0.98 eps whose bound is over it earns nothing.
+    tight = {**base_receipt, "error": {"epsilon_target": 1e-3, "achieved_error": 0.97e-3,
+                                       "numerical_upper_bound": 0.99e-3, "ancilla_leakage": 0.0}}
+    assert "error-headroom" not in site_data.compute_badges(tight)
+    edge = {**base_receipt, "error": {"epsilon_target": 1e-3, "achieved_error": 0.9e-3,
+                                      "numerical_upper_bound": 0.98e-3, "ancilla_leakage": 0.0}}
+    assert "error-headroom" in site_data.compute_badges(edge)
+    no_bound = {**base_receipt, "error": {"epsilon_target": 1e-3, "achieved_error": 1e-4}}
+    assert "error-headroom" not in site_data.compute_badges(no_bound)
+    # Positive ancillas earn clean-ancilla only when leakage <= 1e-12.
+    clean = {**base_receipt, "resources": {"ancillas": 2},
+             "error": {**base_receipt["error"], "ancilla_leakage": 1e-13}}
+    assert "clean-ancilla" in site_data.compute_badges(clean)
+    assert "zero-ancilla" not in site_data.compute_badges(clean)
+    leaky = {**clean, "error": {**base_receipt["error"], "ancilla_leakage": 1e-8}}
+    assert "clean-ancilla" not in site_data.compute_badges(leaky)
+
+
+def test_badges_from_a_real_receipt_use_its_upper_bound(smoke_circuit):
+    text = verify.dumps_circuit(smoke_circuit["task_id"], smoke_circuit["n_qubits"], smoke_circuit["gates"])
+    r = verify.verify_circuit_bytes(text.encode(), submission_id="x")
+    assert r["passed"]
+    err = r["error"]
+    assert ("error-headroom" in site_data.compute_badges(r)) == (
+        err["numerical_upper_bound"] <= site_data.HEADROOM_RATIO * err["epsilon_target"])
+
+
+def test_tag_filter_badges_regime_notes_and_fieldnotes(tmp_path, smoke_circuit, monkeypatch):
+    monkeypatch.setattr(verify, "load_suite", lambda s=no_baselines()[1]: s)
+    root = tmp_path / "repo"
+    add(root, "alpha-entry", smoke_circuit)
+    # Declare training_regime on alpha-entry
+    p = root / "submissions" / "alpha-entry" / "submission.json"
+    env = json.loads(p.read_text())
+    env["training_regime"] = "general"
+    p.write_text(json.dumps(env, indent=1) + "\n")
+    # Entry write-up with hostile HTML + orphan note for missing submission
+    (root / "notes").mkdir()
+    (root / "notes" / "alpha-entry.md").write_text("# Method\n\nUsed **Trotter** <script>alert(2)</script>\n")
+    (root / "notes" / "ghost-entry.md").write_text("Orphan note for missing entry.\n")
+    # Fieldnote with frontmatter + hostile HTML
+    (root / "fieldnotes").mkdir()
+    (root / "fieldnotes" / "2026-04-01-qdrift.md").write_text(
+        "---\n"
+        'title: "qDRIFT attempt <img src=x onerror=alert(3)>"\n'
+        'date: "2026-04-01"\n'
+        'author: "@alice"\n'
+        f'task: "{SMOKE}"\n'
+        "---\n\n"
+        "Abandoned due to **high T-count** <script>alert(4)</script>.\n"
+    )
+    out = tmp_path / "site"
+    build.build(out, root=root)
+
+    # Task page: tag filter bar, data-tags, badge chips, untouched frontier
+    task_html = (out / "tasks" / f"{SMOKE}.html").read_text()
+    assert "class=tagfilter" in task_html and "data-tag='trotter-product'" in task_html
+    assert "data-tags='trotter-product'" in task_html
+    assert "class='badge'" in task_html
+
+    # Entry page: badges, self-reported training_regime, escaped write-up
+    entry_html = (out / "entries" / "alpha-entry.html").read_text()
+    assert "<h2>Verified badges</h2>" in entry_html
+    assert "general (self-reported)" in entry_html
+    assert "<h2>Write-up</h2>" in entry_html and "<b>Trotter</b>" in entry_html
+    assert "<script>alert(2)</script>" not in entry_html
+
+    # Fieldnotes page: rendered & escaped; orphan note does not create a page or crash
+    fn_html = (out / "fieldnotes.html").read_text()
+    assert "qDRIFT attempt" in fn_html and "<b>high T-count</b>" in fn_html
+    assert "<img src=x" not in fn_html and "<script>alert(4)</script>" not in fn_html
+    assert not (out / "entries" / "ghost-entry.html").exists()
+
+    # leaderboard.json exports badges, method_tags, and training_regime
+    lb = json.loads((out / "leaderboard.json").read_text())
+    row = next(r for r in lb["entries"] if r["submission_id"] == "alpha-entry")
+    assert "verified-current" not in row["badges"] and "zero-ancilla" in row["badges"]
+    assert row["method_tags"] == ["trotter-product"]
+    assert row["training_regime"] == "general"
+
+
+def test_hostile_tags_are_escaped_in_the_filter_and_pills(tmp_path, smoke_circuit, monkeypatch):
+    monkeypatch.setattr(verify, "load_suite", lambda s=no_baselines()[1]: s)
+    root = tmp_path / "repo"
+    add(root, "alpha-entry", smoke_circuit)
+    add(root, "hostile-tags", smoke_circuit)
+    hostile = ["x' onmouseover='alert(1)", '"><script>alert(5)</script>', "a>b<c", "q\"uote"]
+    p = root / "submissions" / "hostile-tags" / "submission.json"
+    env = json.loads(p.read_text())
+    env["method"]["tags"] = ["trotter-product", *hostile]
+    p.write_text(json.dumps(env, indent=1) + "\n")
+    out = tmp_path / "site"
+    board = build.build(out, root=root)
+    assert board["entries"]["hostile-tags"]["level"] == "invalid"  # not in the vocabulary
+    html_text = (out / "tasks" / f"{SMOKE}.html").read_text()
+    row = next(r for r in html_text.split("<tr") if "hostile-tags.html" in r)
+    # The data-tags attribute stays one single-quoted attribute: every quote is an entity.
+    attr = row.split("data-tags='", 1)[1].split("'", 1)[0]
+    assert attr == ("trotter-product x&#x27; onmouseover=&#x27;alert(1) &quot;&gt;&lt;script&gt;alert(5)&lt;/script&gt; "
+                    "a&gt;b&lt;c q&quot;uote")
+    assert "onmouseover='" not in html_text and "<script>alert(5)" not in html_text and "a>b<c" not in html_text
+    # Each pill holds its tag as text.
+    assert "<span class=tagpill>&quot;&gt;&lt;script&gt;alert(5)&lt;/script&gt;</span>" in row
+    assert "<span class=tagpill>x&#x27; onmouseover=&#x27;alert(1)</span>" in row
+    # Only vocabulary tags become filter buttons.
+    bar = html_text.split("class=tagfilter", 1)[1].split("</div>", 1)[0]
+    assert "data-tag='trotter-product'" in bar and "onmouseover" not in bar and "script" not in bar
+
+
+def test_fieldnote_with_repeated_or_case_variant_keys_is_not_rendered(tmp_path, smoke_circuit, monkeypatch):
+    monkeypatch.setattr(verify, "load_suite", lambda s=no_baselines()[1]: s)
+    root = tmp_path / "repo"
+    add(root, "alpha-entry", smoke_circuit)
+    fdir = root / "fieldnotes"
+    fdir.mkdir()
+    (fdir / "2026-04-01-spoof.md").write_text('---\ntitle: "Spoofed"\nauthor: "@attacker"\nAuthor: "@victim"\n---\n\nx\n')
+    (fdir / "2026-04-02-dup.md").write_text('---\ntitle: "Doubled"\nauthor: "@a"\nauthor: "@victim"\n---\n\nx\n')
+    (fdir / "2026-04-03-case.md").write_text('---\ntitle: "Cased"\nAuthor: "@victim"\n---\n\nx\n')
+    (fdir / "2026-04-04-ok.md").write_text('---\ntitle: "Fine"\nauthor: "Alice"\n---\n\nok\n')
+    board = site_data.load_board(root)
+    assert [fn["slug"] for fn in board["fieldnotes"]] == ["2026-04-04-ok"]
+    assert board["fieldnotes"][0]["meta"]["author"] == "@alice"
+    out = tmp_path / "site"
+    build.build(out, root=root)
+    fn_html = (out / "fieldnotes.html").read_text()
+    assert "victim" not in fn_html and "Spoofed" not in fn_html and "Fine" in fn_html
+
+
+@pytest.mark.parametrize("md, html_out", [
+    ("[**](https://e.com/a**)", '<p><a href="https://e.com/a**" rel="nofollow ugc">**</a></p>'),
+    ("**a `b** c`", "<p>**a <code>b** c</code></p>"),
+    ("**x** `**y**` [**z**](https://e.com/?a=1&b=2)",
+     '<p><b>x</b> <code>**y**</code> <a href="https://e.com/?a=1&amp;b=2" rel="nofollow ugc"><b>z</b></a></p>'),
+    ('[t](https://e.com/"onmouseover=x)', '<p><a href="https://e.com/&quot;onmouseover=x" rel="nofollow ugc">t</a></p>'),
+    ("[t](javascript:alert(1))", "<p>[t](javascript:alert(1))</p>"),
+])
+def test_inline_markdown_is_well_nested(md, html_out):
+    import re
+    import site_render
+    got = site_render.md_to_html(md)
+    assert got == html_out
+    stack = []
+    for close, tag in re.findall(r"<(/?)([a-z]+)[^>]*>", got):
+        if close:
+            assert stack and stack.pop() == tag, got
+        else:
+            stack.append(tag)
+    assert not stack
 
 
 def test_board_receipt_cache_reuses_and_invalidates(tmp_path, smoke_circuit, monkeypatch):
